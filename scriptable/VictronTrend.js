@@ -108,7 +108,11 @@ function clockTime(updated) {
   if (typeof updated !== "string") return "";
   const match = updated.match(/T(\d{2}):(\d{2})/);
   if (!match) return "";
-  return match[1] + ":" + match[2];
+  let hour = Number(match[1]);
+  const suffix = hour < 12 ? "a" : "p";
+  hour = hour % 12;
+  if (hour === 0) hour = 12;
+  return hour + ":" + match[2] + suffix;
 }
 
 function collect(data, start, end) {
@@ -188,31 +192,23 @@ function recentAverage(points, now, count) {
   return sum / slice.length;
 }
 
-function drawNow(canvas, plot, start, end, now, voltageText, wattText) {
+function drawNow(canvas, plot, start, end, now) {
   if (now < start || now > end) return;
   const x = plot.x + ((now - start) / (end - start)) * plot.width;
   drawVertical(canvas, x, plot.y, plot.y + plot.height, NOW_COLOR, 1.5);
-  if (!voltageText && !wattText) return;
-  const labelW = 46;
-  const lineH = 12;
-  const lines = (voltageText ? 1 : 0) + (wattText ? 1 : 0);
-  let labelX = x + 4;
-  canvas.setTextAlignedLeft();
-  if (labelX + labelW > plot.x + plot.width) {
-    labelX = Math.max(plot.x, x - labelW - 4);
-    canvas.setTextAlignedRight();
-  }
-  const y = plot.y + 2;
-  canvas.setFillColor(new Color("#1c1c1e"));
-  canvas.fillRect(new Rect(labelX - 1, y - 1, labelW + 2, lines * lineH + 2));
-  canvas.setFont(Font.boldSystemFont(10));
+}
+
+function drawAverages(canvas, width, y, voltageText, wattText) {
+  canvas.setFont(Font.boldSystemFont(12));
   if (voltageText) {
+    canvas.setTextAlignedLeft();
     canvas.setTextColor(VOLTAGE_COLOR);
-    canvas.drawTextInRect(voltageText, new Rect(labelX, y, labelW, lineH));
+    canvas.drawTextInRect(voltageText, new Rect(4, y, width / 2 - 8, 14));
   }
   if (wattText) {
+    canvas.setTextAlignedRight();
     canvas.setTextColor(WATT_COLOR);
-    canvas.drawTextInRect(wattText, new Rect(labelX, y + (voltageText ? lineH : 0), labelW, lineH));
+    canvas.drawTextInRect(wattText, new Rect(width / 2, y, width / 2 - 6, 14));
   }
 }
 
@@ -224,8 +220,8 @@ function drawTrend(lines, day, now, style) {
   canvas.opaque = false;
   canvas.respectScreenScale = true;
   const gutter = 44;
-  const bottom = 16;
-  const top = 16;
+  const bottom = 32;
+  const top = 18;
   const plot = new Rect(gutter, top, width - gutter * 2, height - top - bottom);
   const voltageScale = {low: VOLTAGE_LOW, high: VOLTAGE_HIGH};
   const wattHigh = Math.max(lines.wattPeak || 0, WATT_FLOOR);
@@ -234,16 +230,15 @@ function drawTrend(lines, day, now, style) {
   drawHourAxis(canvas, plot);
   drawDots(canvas, lines.voltage, VOLTAGE_COLOR, plot, day.start, day.end, voltageScale);
   drawDots(canvas, lines.watts, WATT_COLOR, plot, day.start, day.end, wattScale);
+  drawNow(canvas, plot, day.start, day.end, now);
   const voltageAvg = recentAverage(lines.voltage, now, 3);
   const wattAvg = recentAverage(lines.watts, now, 3);
-  drawNow(
+  drawAverages(
     canvas,
-    plot,
-    day.start,
-    day.end,
-    now,
-    voltageAvg === null ? "" : voltageAvg.toFixed(2),
-    wattAvg === null ? "" : formatWatts(wattAvg)
+    width,
+    plot.y + plot.height + 16,
+    voltageAvg === null ? "" : voltageAvg.toFixed(2) + " V",
+    wattAvg === null ? "" : formatWatts(wattAvg) + " W"
   );
 
   canvas.setFont(Font.boldSystemFont(style.tick - 1));
@@ -258,10 +253,10 @@ function drawTrend(lines, day, now, style) {
 
   const stamp = clockTime(lines.updated);
   if (stamp) {
-    canvas.setFont(Font.systemFont(9));
+    canvas.setFont(Font.systemFont(11));
     canvas.setTextColor(LABEL_COLOR);
     canvas.setTextAlignedRight();
-    canvas.drawTextInRect(stamp, new Rect(width - 52, 1, 48, 12));
+    canvas.drawTextInRect(stamp, new Rect(width - 84, 2, 76, 14));
   }
   if (!lines.voltage.length && !lines.watts.length) {
     canvas.setTextColor(LABEL_COLOR);
