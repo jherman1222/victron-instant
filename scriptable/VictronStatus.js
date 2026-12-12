@@ -27,9 +27,9 @@ const ROW_TEXT = {
   power: ["Power", " W"],
   yield_today: ["Yield", " kWh"],
   state_of_charge: ["Charge", " %"],
-  voltage_high_24h: ["24h high", " V"],
-  voltage_low_24h: ["24h low", " V"],
-  power_high_24h: ["24h max", " W"],
+  voltage_high_24h: ["Vmax", " V"],
+  voltage_low_24h: ["Vmin", " V"],
+  power_high_24h: ["Pmax", " W"],
 };
 
 function fmt(value, suffix) {

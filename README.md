@@ -222,7 +222,7 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 4. Run the script once in Scriptable. It previews the small widget, the 2×2 square.
 5. Add a small Scriptable widget to the iPhone home screen and choose this script. The type and spacing fit that square for one device with the default rows, including the three rolling 24-hour rows.
 
-The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row, including `voltage_high_24h`, `voltage_low_24h`, and `power_high_24h`. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
+The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row. The widget prints `voltage_high_24h` as Vmax, `voltage_low_24h` as Vmin, and `power_high_24h` as Pmax. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
