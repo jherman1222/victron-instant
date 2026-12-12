@@ -359,7 +359,9 @@ print_widget_hint() {
   local ts_addr=""
   echo
   echo "Widget script: ${ROOT}/scriptable/VictronStatus.js"
-  echo "In Scriptable, replace YOUR_PI_TAILSCALE_ADDRESS. The phone has to be connected to Tailscale."
+  echo "Trend script: ${ROOT}/scriptable/VictronTrend.js"
+  echo "These are two widgets. iOS cannot swipe between them. The trend is medium or large."
+  echo "In Scriptable, replace YOUR_PI_TAILSCALE_ADDRESS in each script. The phone has to be connected to Tailscale."
   echo "URL shape: http://<tailscale-ip>:8787/status.json"
   if command -v tailscale >/dev/null 2>&1; then
     ts_addr="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"

@@ -15,6 +15,8 @@ STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
 HISTORY_PATH = Path("/home/jh/.local/share/victron-instant/history.json")
 FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
 WINDOW_SECONDS = 24 * 60 * 60
+SAMPLE_SECONDS = 5 * 60
+MAX_SAMPLES = WINDOW_SECONDS // SAMPLE_SECONDS + 1
 COMPANY = 0x02E1
 # Each product type has its own Instant Readout layout. These are the only
 # layouts this file decodes:
@@ -345,6 +347,7 @@ def empty_device(kind):
             "voltage_high_24h": None,
             "voltage_low_24h": None,
             "power_high_24h": None,
+            "samples": {"voltage": [], "power": []},
             "updated": None,
         }
     if kind == "dc-dc":
@@ -364,13 +367,14 @@ def empty_device(kind):
             "state_of_charge": None,
             "voltage_high_24h": None,
             "voltage_low_24h": None,
+            "samples": {"voltage": []},
             "updated": None,
         }
     return None
 
 
 class RollingHistory:
-    """Samples for a rolling 24-hour window. The window follows the clock."""
+    """About one sample every five minutes, kept for a rolling 24 hours."""
 
     def __init__(self, path):
         self.path = Path(path)
@@ -403,10 +407,20 @@ class RollingHistory:
                         ):
                             clean.append([row[0], row[1]])
                     if clean:
-                        series[key] = clean
+                        series[key] = self._thin(clean)
                 if series:
                     devices[name] = series
         self.devices = devices
+
+    def _thin(self, rows):
+        kept = []
+        for row in rows:
+            if kept and row[0] - kept[-1][0] < SAMPLE_SECONDS:
+                continue
+            kept.append(row)
+        if len(kept) > MAX_SAMPLES:
+            kept = kept[-MAX_SAMPLES:]
+        return kept
 
     def _drop_old(self, rows, now):
         cutoff = now - WINDOW_SECONDS
@@ -416,19 +430,21 @@ class RollingHistory:
         if index:
             del rows[:index]
             self.dirty = True
+        if len(rows) > MAX_SAMPLES:
+            del rows[:len(rows) - MAX_SAMPLES]
+            self.dirty = True
 
     def note(self, name, series, value, now):
         bucket = self.devices.setdefault(name, {})
         rows = bucket.setdefault(series, [])
-        if rows and rows[-1][1] == value:
-            rows[-1][0] = now
-            grew = False
-        else:
-            rows.append([now, value])
-            grew = True
         self._drop_old(rows, now)
+        if rows and now - rows[-1][0] < SAMPLE_SECONDS:
+            return False
+        rows.append([int(now), value])
+        if len(rows) > MAX_SAMPLES:
+            del rows[:len(rows) - MAX_SAMPLES]
         self.dirty = True
-        return grew
+        return True
 
     def _rows(self, name, series, now):
         rows = self.devices.get(name, {}).get(series)
@@ -460,12 +476,24 @@ class RollingHistory:
             if body.get(key) != value:
                 body[key] = value
                 changed = True
+        power_rows = []
         if kind == "solar":
             power_rows = self._rows(name, "power", now)
             peak = max((row[1] for row in power_rows), default=None)
             if body.get("power_high_24h") != peak:
                 body["power_high_24h"] = peak
                 changed = True
+        samples = None
+        if kind == "battery-monitor":
+            samples = {"voltage": [list(row) for row in voltage_rows]}
+        elif kind == "solar":
+            samples = {
+                "voltage": [list(row) for row in voltage_rows],
+                "power": [list(row) for row in power_rows],
+            }
+        if samples is not None and body.get("samples") != samples:
+            body["samples"] = samples
+            changed = True
         return changed
 
     def refresh(self, status, devices, now):

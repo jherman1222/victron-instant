@@ -149,6 +149,10 @@ Until the first good advertisement, the values are `null`. The object names are 
     "voltage_high_24h": null,
     "voltage_low_24h": null,
     "power_high_24h": null,
+    "samples": {
+      "voltage": [],
+      "power": []
+    },
     "updated": null
   },
   "<your other label>": {
@@ -166,6 +170,9 @@ Until the first good advertisement, the values are `null`. The object names are 
     "state_of_charge": null,
     "voltage_high_24h": null,
     "voltage_low_24h": null,
+    "samples": {
+      "voltage": []
+    },
     "updated": null
   }
 }
@@ -173,13 +180,15 @@ Until the first good advertisement, the values are `null`. The object names are 
 
 `voltage` is volts. `current` is amps, and it is present for a battery monitor. `power` is watts. On a solar charger that watts value is the field from the solar record. On a battery monitor it is voltage times current. `yield_today` is kilowatt-hours today. `state_of_charge` is percent. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
 
-`voltage_high_24h` and `voltage_low_24h` are the highest and lowest voltage seen for that device in the past 24 hours. `power_high_24h` is only on a solar device. It is the highest solar watts in that same window.
+`voltage_high_24h` and `voltage_low_24h` are the highest and lowest voltage in that device's samples from the past 24 hours. `power_high_24h` is only on a solar device. It is the highest solar watts in those samples.
+
+`samples` is the low-resolution series for the trend widget. On a battery monitor, `samples.voltage` is `[[unix time, volts], ...]`. On a solar device, `samples.voltage` is that charger's battery voltage and `samples.power` is `[[unix time, watts], ...]`. A DC-DC device has no `samples` field. Until the first sample, the arrays are empty.
 
 ## Rolling 24 hours
 
-Each voltage reading is kept, and each solar watt reading is kept, for 24 hours. The window moves with the clock. It does not reset at midnight. When the oldest sample falls out of the window, the high and low are calculated again from the samples that are left.
+The reader stores a sample about every 5 minutes. It samples each device's voltage, and it samples solar watts. The window is the past 24 hours of clock time. It does not reset at midnight. Samples older than 24 hours are dropped, and the file keeps at most one sample per 5 minutes, so it stays bounded. When the oldest sample falls out of the window, the high and low are calculated again from the samples that are left.
 
-The samples are stored in `~/.local/share/victron-instant/history.json`. A restart reads that file, so the high and low are still there. The file holds timestamps and numbers, not encryption keys. Until the first sample for a field, that field is `null`.
+The samples are stored in `~/.local/share/victron-instant/history.json` and copied into `samples` in the status JSON. A restart reads the history file, so the high, the low, and the trend are still there. The file holds timestamps and numbers, not encryption keys.
 
 From another device on the van LAN, open `http://<the-pi-on-the-van-lan>:8787/status.json`. From the phone, turn Tailscale on and open `http://<tailscale-ip>:8787/status.json`. Both hit the same server.
 
@@ -219,6 +228,12 @@ A tap on the widget opens that URL. If the widget says it has no readings, turn 
 
 The file in this repository keeps the placeholder. Setup does not fill in the Pi's address.
 
+## 24-hour trend widget
+
+The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronTrend.js). It is not a mode of the 2×2 widget. iOS home-screen widgets cannot swipe between views, so add a second Scriptable widget and choose this script. Use the medium or large size. The small square stays `VictronStatus.js`.
+
+Paste the script, and set the same `http://<tailscale-ip>:8787/status.json` URL. Do not commit that address. The chart reads `samples` and draws two lines on one plot. Battery voltage uses the left scale. Solar watts use the right scale. The voltage line is the first battery monitor in the status JSON. When there is no battery monitor, it is the first solar device's voltage. Several solar devices are added into the watts line when their samples fall in the same 5-minute step. The lines are the same samples the reader stores about every 5 minutes.
+
 ## Someone else's devices
 
 A person, or a coding agent pointed at this repository, can run `setup.sh` on a Pi for devices they do not own. That writes the keys only on that Pi. It does not add the agent, or that person, as a contributor to this project.
@@ -234,6 +249,7 @@ Improvements belong in a pull request. The one this code is missing most often i
 | `homebridge/` | Homebridge platform `VictronInstant`. One light-level sensor per published value |
 | `systemd/` | User service units. Setup rewrites the `/home/jh` paths when it installs them |
 | `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each |
-| `scriptable/VictronStatus.js` | Scriptable widget. You paste it into the iPhone and set the Tailscale URL |
+| `scriptable/VictronStatus.js` | Small 2×2 Scriptable widget. You paste it into the iPhone and set the Tailscale URL |
+| `scriptable/VictronTrend.js` | Medium or large trend widget. Two lines from `samples`. Not a swipe of the 2×2 |
 
 This is not a Victron product. Instant Readout is Victron's broadcast for other readers. The advertisement key decrypts that device's broadcasts. It does not let you change settings.

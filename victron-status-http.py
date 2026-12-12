@@ -22,6 +22,7 @@ PUBLISHED_FIELDS = (
     "voltage_high_24h",
     "voltage_low_24h",
     "power_high_24h",
+    "samples",
     "updated",
 )
 
