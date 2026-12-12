@@ -65,6 +65,26 @@ function fmtSpan(low, high) {
   return fmtVolts(low) + "/" + fmtVolts(high) + " V";
 }
 
+function clockTime(updated) {
+  if (typeof updated !== "string") return "";
+  const match = updated.match(/T(\d{2}):(\d{2})/);
+  if (!match) return "";
+  return match[1] + ":" + match[2];
+}
+
+function stampSource(data) {
+  const names = Object.keys(data);
+  for (let index = 0; index < names.length; index++) {
+    const body = data[names[index]];
+    if (body && body.type === "solar" && body.updated) return body.updated;
+  }
+  for (let index = 0; index < names.length; index++) {
+    const body = data[names[index]];
+    if (body && body.updated) return body.updated;
+  }
+  return "";
+}
+
 function listed(field) {
   return FIELDS.indexOf(field) !== -1;
 }
@@ -209,6 +229,8 @@ try {
       widget.addSpacer(2);
       showNote(widget, "No devices", "The Pi has not published a device yet.");
     }
+    const stamp = clockTime(stampSource(data));
+    let stamped = false;
     for (let index = 0; index < names.length; index++) {
       const name = names[index];
       const body = data[name];
@@ -226,6 +248,14 @@ try {
         kind.font = Font.systemFont(10);
         kind.textColor = new Color("#aeaeb2");
         kind.lineLimit = 1;
+      }
+      if (!stamped && stamp) {
+        headingRow.addSpacer();
+        const when = headingRow.addText(stamp);
+        when.font = Font.systemFont(8);
+        when.textColor = new Color("#8e8e93");
+        when.lineLimit = 1;
+        stamped = true;
       }
       const combinePower = listed("power") && listed("Pmax")
         && Object.prototype.hasOwnProperty.call(body, "power")
