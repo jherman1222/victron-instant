@@ -176,10 +176,44 @@ function drawHourAxis(canvas, plot) {
   }
 }
 
-function drawNow(canvas, plot, start, end, now) {
+function recentAverage(points, now, count) {
+  const values = [];
+  for (let index = 0; index < points.length; index++) {
+    if (points[index][0] <= now) values.push(points[index][1]);
+  }
+  if (!values.length) return null;
+  const slice = values.slice(-count);
+  let sum = 0;
+  for (let index = 0; index < slice.length; index++) sum += slice[index];
+  return sum / slice.length;
+}
+
+function drawNow(canvas, plot, start, end, now, voltageText, wattText) {
   if (now < start || now > end) return;
   const x = plot.x + ((now - start) / (end - start)) * plot.width;
   drawVertical(canvas, x, plot.y, plot.y + plot.height, NOW_COLOR, 1.5);
+  if (!voltageText && !wattText) return;
+  const labelW = 46;
+  const lineH = 12;
+  const lines = (voltageText ? 1 : 0) + (wattText ? 1 : 0);
+  let labelX = x + 4;
+  canvas.setTextAlignedLeft();
+  if (labelX + labelW > plot.x + plot.width) {
+    labelX = Math.max(plot.x, x - labelW - 4);
+    canvas.setTextAlignedRight();
+  }
+  const y = plot.y + 2;
+  canvas.setFillColor(new Color("#1c1c1e"));
+  canvas.fillRect(new Rect(labelX - 1, y - 1, labelW + 2, lines * lineH + 2));
+  canvas.setFont(Font.boldSystemFont(10));
+  if (voltageText) {
+    canvas.setTextColor(VOLTAGE_COLOR);
+    canvas.drawTextInRect(voltageText, new Rect(labelX, y, labelW, lineH));
+  }
+  if (wattText) {
+    canvas.setTextColor(WATT_COLOR);
+    canvas.drawTextInRect(wattText, new Rect(labelX, y + (voltageText ? lineH : 0), labelW, lineH));
+  }
 }
 
 function drawTrend(lines, day, now, style) {
@@ -200,7 +234,17 @@ function drawTrend(lines, day, now, style) {
   drawHourAxis(canvas, plot);
   drawDots(canvas, lines.voltage, VOLTAGE_COLOR, plot, day.start, day.end, voltageScale);
   drawDots(canvas, lines.watts, WATT_COLOR, plot, day.start, day.end, wattScale);
-  drawNow(canvas, plot, day.start, day.end, now);
+  const voltageAvg = recentAverage(lines.voltage, now, 3);
+  const wattAvg = recentAverage(lines.watts, now, 3);
+  drawNow(
+    canvas,
+    plot,
+    day.start,
+    day.end,
+    now,
+    voltageAvg === null ? "" : voltageAvg.toFixed(2),
+    wattAvg === null ? "" : formatWatts(wattAvg)
+  );
 
   canvas.setFont(Font.boldSystemFont(style.tick - 1));
   canvas.setTextAlignedRight();
