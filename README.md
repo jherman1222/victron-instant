@@ -1,6 +1,6 @@
 # Victron Instant
 
-A Raspberry Pi in a van, RV, or solar site listens for Victron Instant Readout over Bluetooth and keeps the readings available while the inverter and a Mac stay off. The Pi is the machine that stays on. Victron gear broadcasts Instant Readout advertisements (Bluetooth company id `0x02E1`). The Pi hears those advertisements, decrypts them with a key from the VictronConnect app, and writes the numbers to a JSON file. It never opens a Bluetooth connection and it never changes charger settings.
+A Raspberry Pi in a van, RV, or solar site listens for Victron Instant Readout over Bluetooth. Victron gear broadcasts Instant Readout advertisements (Bluetooth company id `0x02E1`). The Pi hears those advertisements, decrypts them with a key from the VictronConnect app, and writes the numbers to a JSON file. It never opens a Bluetooth connection and it never changes charger settings.
 
 The Pi stays online through Starlink. Tailscale uses that connection, so nothing has to be port-forwarded on the router. From the Pi's Tailscale address, the same readings show up in Apple Home within a few seconds, and on an iPhone home-screen widget.
 
@@ -164,7 +164,7 @@ The four tiles are:
 | Solar Yield kWh | Yield today |
 | Starter Battery voltage | Starter voltage, from Orion |
 
-Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that path is Tailscale over Starlink: the phone reaches Homebridge on the Pi, and the inverter and the Mac can stay off.
+Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that path is Tailscale over Starlink: the phone reaches Homebridge on the Pi.
 
 The plugin removes any temperature service it finds on these accessories. The light-level range is wide enough to hold a watt reading.
 
