@@ -211,7 +211,9 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 2. In Scriptable, create a script and paste the contents of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js).
 3. Replace `YOUR_PI_TAILSCALE_ADDRESS` so the URL is `http://<tailscale-ip>:8787/status.json`. `<tailscale-ip>` is the address `tailscale ip -4` printed on the Pi, or the Pi's MagicDNS name. Do not commit that address.
 4. Run the script once in Scriptable. It previews a medium widget.
-5. Add a Scriptable widget to the iPhone home screen and choose this script. The widget lists each label and the values for that device type, then the rolling 24-hour high voltage, low voltage, and, for a solar device, max watts.
+5. Add a Scriptable widget to the iPhone home screen and choose this script.
+
+The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row, including `voltage_high_24h`, `voltage_low_24h`, and `power_high_24h`. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 

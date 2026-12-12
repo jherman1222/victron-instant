@@ -4,8 +4,33 @@
 // address. The URL is http://<that-address>:8787/status.json.
 // This phone has to be connected to Tailscale.
 // Do not commit a real address.
+//
+// Delete a name to hide that row. This is the only list to edit.
+// The default is the live readings plus the rolling 24-hour rows.
+
+const FIELDS = [
+  "voltage",
+  "current",
+  "power",
+  "yield_today",
+  "state_of_charge",
+  "voltage_high_24h",
+  "voltage_low_24h",
+  "power_high_24h",
+];
 
 const STATUS_URL = "http://YOUR_PI_TAILSCALE_ADDRESS:8787/status.json";
+
+const ROW_TEXT = {
+  voltage: ["Voltage", " V"],
+  current: ["Current", " A"],
+  power: ["Power", " W"],
+  yield_today: ["Yield", " kWh"],
+  state_of_charge: ["Charge", " %"],
+  voltage_high_24h: ["24h high", " V"],
+  voltage_low_24h: ["24h low", " V"],
+  power_high_24h: ["24h max", " W"],
+};
 
 function fmt(value, suffix) {
   if (value === null || value === undefined || value === "") {
@@ -76,29 +101,11 @@ try {
         kind.font = Font.systemFont(11);
         kind.textColor = new Color("#aeaeb2");
       }
-      if (Object.prototype.hasOwnProperty.call(body, "voltage")) {
-        addRow(widget, "Voltage", fmt(body.voltage, " V"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "current")) {
-        addRow(widget, "Current", fmt(body.current, " A"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "power")) {
-        addRow(widget, "Power", fmt(body.power, " W"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "yield_today")) {
-        addRow(widget, "Yield", fmt(body.yield_today, " kWh"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "state_of_charge")) {
-        addRow(widget, "Charge", fmt(body.state_of_charge, " %"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "voltage_high_24h")) {
-        addRow(widget, "24h high", fmt(body.voltage_high_24h, " V"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "voltage_low_24h")) {
-        addRow(widget, "24h low", fmt(body.voltage_low_24h, " V"));
-      }
-      if (Object.prototype.hasOwnProperty.call(body, "power_high_24h")) {
-        addRow(widget, "24h max", fmt(body.power_high_24h, " W"));
+      for (let fieldIndex = 0; fieldIndex < FIELDS.length; fieldIndex++) {
+        const field = FIELDS[fieldIndex];
+        const text = ROW_TEXT[field];
+        if (!text || !Object.prototype.hasOwnProperty.call(body, field)) continue;
+        addRow(widget, text[0], fmt(body[field], text[1]));
       }
     }
   }
