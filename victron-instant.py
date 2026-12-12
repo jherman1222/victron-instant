@@ -16,6 +16,7 @@ HISTORY_PATH = Path("/home/jh/.local/share/victron-instant/history.json")
 FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
 WINDOW_SECONDS = 24 * 60 * 60
 SAMPLE_SECONDS = 5 * 60
+YIELD_RELEASE_WATTS = 10
 MAX_SAMPLES = WINDOW_SECONDS // SAMPLE_SECONDS + 1
 COMPANY = 0x02E1
 # Each product type has its own Instant Readout layout. These are the only
@@ -354,8 +355,6 @@ def empty_device(kind):
         return {
             "type": "dc-dc",
             "voltage": None,
-            "Vmax": None,
-            "Vmin": None,
             "updated": None,
         }
     if kind == "battery-monitor":
@@ -408,6 +407,12 @@ class RollingHistory:
                             clean.append([row[0], row[1]])
                     if clean:
                         series[key] = self._thin(clean)
+                hold = body.get("yield_hold")
+                seen = body.get("yield_seen")
+                if is_number(hold):
+                    series["yield_hold"] = hold
+                if is_number(seen):
+                    series["yield_seen"] = seen
                 if series:
                     devices[name] = series
         self.devices = devices
@@ -455,14 +460,44 @@ class RollingHistory:
 
     def observe(self, name, kind, fields, now):
         grew = False
-        voltage = fields.get("voltage")
-        if is_number(voltage):
-            grew = self.note(name, "voltage", voltage, now) or grew
+        if kind != "dc-dc":
+            voltage = fields.get("voltage")
+            if is_number(voltage):
+                grew = self.note(name, "voltage", voltage, now) or grew
         if kind == "solar":
             power = fields.get("power")
             if is_number(power):
                 grew = self.note(name, "power", power, now) or grew
+            if self.hold_yield(name, fields):
+                grew = True
         return grew
+
+    def hold_yield(self, name, fields):
+        """Keep yesterday's final yield until solar watts rise above 10."""
+        live = fields.get("yield_today")
+        if not is_number(live):
+            return False
+        bucket = self.devices.setdefault(name, {})
+        seen = bucket.get("yield_seen")
+        hold = bucket.get("yield_hold")
+        changed = False
+        if is_number(seen) and live < seen:
+            bucket["yield_hold"] = seen
+            hold = seen
+            changed = True
+        if seen != live:
+            bucket["yield_seen"] = live
+            changed = True
+        power = fields.get("power")
+        if is_number(hold) and is_number(power) and power > YIELD_RELEASE_WATTS:
+            bucket.pop("yield_hold", None)
+            hold = None
+            changed = True
+        if is_number(hold):
+            fields["yield_today"] = hold
+        if changed:
+            self.dirty = True
+        return changed
 
     def apply(self, status, name, kind, now):
         body = status.get(name)
@@ -472,16 +507,21 @@ class RollingHistory:
         voltage_rows = self._rows(name, "voltage", now)
         high = max((row[1] for row in voltage_rows), default=None)
         low = min((row[1] for row in voltage_rows), default=None)
-        for key, value in (("Vmax", high), ("Vmin", low)):
-            if body.get(key) != value:
-                body[key] = value
-                changed = True
+        if kind != "dc-dc":
+            for key, value in (("Vmax", high), ("Vmin", low)):
+                if body.get(key) != value:
+                    body[key] = value
+                    changed = True
         power_rows = []
         if kind == "solar":
             power_rows = self._rows(name, "power", now)
             peak = max((row[1] for row in power_rows), default=None)
             if body.get("Pmax") != peak:
                 body["Pmax"] = peak
+                changed = True
+            hold = self.devices.get(name, {}).get("yield_hold")
+            if is_number(hold) and body.get("yield_today") != hold:
+                body["yield_today"] = hold
                 changed = True
         samples = None
         if kind == "battery-monitor":
@@ -511,6 +551,12 @@ class RollingHistory:
                 continue
             kept = {}
             for key, rows in series.items():
+                if key in ("yield_hold", "yield_seen"):
+                    if is_number(rows):
+                        kept[key] = rows
+                    continue
+                if not isinstance(rows, list):
+                    continue
                 self._drop_old(rows, now)
                 if rows:
                     kept[key] = rows

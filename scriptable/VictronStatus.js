@@ -32,6 +32,10 @@ const ROW_TEXT = {
   Pmax: ["Pmax", " W"],
 };
 
+const GREEN = new Color("#30d158");
+const YELLOW = new Color("#ffd60a");
+const RED = new Color("#ff453a");
+
 function fmt(value, suffix) {
   if (value === null || value === undefined || value === "") {
     return "—";
@@ -39,18 +43,43 @@ function fmt(value, suffix) {
   return String(value) + suffix;
 }
 
-function addRow(widget, label, value) {
+function fmtPower(power, pmax) {
+  const live = power === null || power === undefined || power === "" ? "—" : String(power);
+  const peak = pmax === null || pmax === undefined || pmax === "" ? "—" : String(pmax);
+  return live + "/" + peak + " W";
+}
+
+function listed(field) {
+  return FIELDS.indexOf(field) !== -1;
+}
+
+function voltageColor(type, value) {
+  if (typeof value !== "number") return Color.white();
+  if (type === "dc-dc") {
+    if (value > 12.4) return GREEN;
+    if (value >= 12.0) return YELLOW;
+    return RED;
+  }
+  if (type === "solar") {
+    if (value >= 13.2) return GREEN;
+    if (value >= 12.5) return YELLOW;
+    return RED;
+  }
+  return Color.white();
+}
+
+function addRow(widget, label, value, valueColor) {
   const row = widget.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
   const name = row.addText(label);
-  name.font = Font.mediumSystemFont(9);
+  name.font = Font.mediumSystemFont(12);
   name.textColor = new Color("#d0d0d4");
   name.lineLimit = 1;
   row.addSpacer(4);
   const reading = row.addText(value);
-  reading.font = Font.boldSystemFont(9);
-  reading.textColor = Color.white();
+  reading.font = Font.boldSystemFont(12);
+  reading.textColor = valueColor || Color.white();
   reading.lineLimit = 1;
 }
 
@@ -85,10 +114,6 @@ try {
     const request = new Request(STATUS_URL);
     request.timeoutInterval = 10;
     const data = await request.loadJSON();
-    const title = widget.addText("Victron");
-    title.font = Font.boldSystemFont(11);
-    title.textColor = Color.white();
-    title.lineLimit = 1;
     const names = Object.keys(data);
     if (!names.length) {
       widget.addSpacer(2);
@@ -102,21 +127,30 @@ try {
       headingRow.layoutHorizontally();
       headingRow.centerAlignContent();
       const heading = headingRow.addText(name);
-      heading.font = Font.boldSystemFont(10);
+      heading.font = Font.boldSystemFont(13);
       heading.textColor = Color.white();
       heading.lineLimit = 1;
       if (body.type) {
         headingRow.addSpacer(4);
         const kind = headingRow.addText(String(body.type));
-        kind.font = Font.systemFont(8);
+        kind.font = Font.systemFont(10);
         kind.textColor = new Color("#aeaeb2");
         kind.lineLimit = 1;
       }
+      const combinePower = listed("power") && listed("Pmax")
+        && Object.prototype.hasOwnProperty.call(body, "power")
+        && Object.prototype.hasOwnProperty.call(body, "Pmax");
       for (let fieldIndex = 0; fieldIndex < FIELDS.length; fieldIndex++) {
         const field = FIELDS[fieldIndex];
         const text = ROW_TEXT[field];
         if (!text || !Object.prototype.hasOwnProperty.call(body, field)) continue;
-        addRow(widget, text[0], fmt(body[field], text[1]));
+        if (body.type === "dc-dc" && (field === "Vmin" || field === "Vmax")) continue;
+        if (combinePower && (field === "power" || field === "Pmax")) {
+          if (field === "power") addRow(widget, "Power", fmtPower(body.power, body.Pmax));
+          continue;
+        }
+        const color = field === "voltage" ? voltageColor(body.type, body.voltage) : null;
+        addRow(widget, text[0], fmt(body[field], text[1]), color);
       }
     }
   }
