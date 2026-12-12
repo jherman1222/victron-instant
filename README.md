@@ -216,8 +216,8 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 
 1. Install Tailscale on the iPhone and turn it on. The phone and the Pi have to be on the same tailnet.
 2. In Scriptable, create a script and paste the contents of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js).
-3. Replace `YOUR_PI_TAILSCALE_ADDRESS` so the URL is `http://<tailscale-ip>:8787/status.json`. `<tailscale-ip>` is the address `tailscale ip -4` printed on the Pi, or the Pi's MagicDNS name. Do not commit that address.
-4. Run the script once in Scriptable. It previews the small widget, the 2×2 square.
+3. Run the script once in Scriptable. It asks for the Pi's Tailscale name or address, from `tailscale ip -4` on the Pi or the Pi's MagicDNS name, and saves that host in Scriptable. Later runs read the saved file. Replacing the script does not wipe it. Do not put the address in the script.
+4. That run previews the small widget, the 2×2 square.
 5. Add a small Scriptable widget to the iPhone home screen and choose this script. The type and spacing fit that square for one device with the default rows, including the three rolling 24-hour rows.
 
 The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row. The rolling names in that list are `Vmax`, `Vmin`, and `Pmax`, the same keys as the status JSON. A dc-dc device does not show Vmin or Vmax. Power and Pmax share one line, such as `57/66 W`. Vmin and Vmax share one line, such as `12.00/14.20 V`. A dc-dc voltage is colored for a lead-acid starter: green from 12.15 V up, orange from 11.9 V up to but not including 12.15, and red below 11.9 V. A solar voltage is colored for LiFePO4: green at 13.2 V and above, yellow from 12.5 up to but not including 13.2, and red below 12.5. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
@@ -226,7 +226,7 @@ The voltage text sits inside a full-width bar for the house and starter batterie
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
-The file in this repository keeps the placeholder. Setup does not fill in the Pi's address.
+The status script does not contain the Pi's address. Setup does not write it into the repo. The trend script still has a placeholder you replace by hand.
 
 ## 24-hour trend widget
 

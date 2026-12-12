@@ -400,13 +400,14 @@ print_widget_hint() {
   echo "Widget script: ${ROOT}/scriptable/VictronStatus.js"
   echo "Trend script: ${ROOT}/scriptable/VictronTrend.js"
   echo "These are two widgets. iOS cannot swipe between them. The trend is medium or large."
-  echo "In Scriptable, replace YOUR_PI_TAILSCALE_ADDRESS in each script. The phone has to be connected to Tailscale."
+  echo "Run VictronStatus.js once in Scriptable. It asks for the Pi's Tailscale host and saves it. Replacing the script does not clear that."
+  echo "In VictronTrend.js, replace YOUR_PI_TAILSCALE_ADDRESS. The phone has to be connected to Tailscale."
   echo "URL shape: http://<tailscale-ip>:8787/status.json"
   if command -v tailscale >/dev/null 2>&1; then
     ts_addr="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
     if [[ -n "$ts_addr" ]]; then
-      echo "Copy this into the phone. It is printed here and is not written into the repo:"
-      echo "  http://${ts_addr}:8787/status.json"
+      echo "Type this host into the VictronStatus prompt. It is printed here and is not written into the repo:"
+      echo "  ${ts_addr}"
     fi
   else
     echo "On the Pi, 'tailscale ip -4' prints the address to copy. Do not commit it."

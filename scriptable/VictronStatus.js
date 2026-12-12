@@ -1,9 +1,9 @@
 // Van solar and battery readings from the Raspberry Pi.
 //
-// Replace YOUR_PI_TAILSCALE_ADDRESS with the Pi's Tailscale name or
-// address. The URL is http://<that-address>:8787/status.json.
+// The Tailscale host is saved in Scriptable, not in this script.
+// The first run in the app asks once and stores it as victron-status-host.
+// Replacing this script does not remove that file.
 // This phone has to be connected to Tailscale.
-// Do not commit a real address.
 //
 // Delete a name to hide that row. This is the only list to edit.
 // The default is the live readings plus the rolling 24-hour rows.
@@ -19,7 +19,7 @@ const FIELDS = [
   "Pmax",
 ];
 
-const STATUS_URL = "http://YOUR_PI_TAILSCALE_ADDRESS:8787/status.json";
+const HOST_FILE = "victron-status-host";
 
 const ROW_TEXT = {
   voltage: ["Voltage", " V"],
@@ -83,6 +83,44 @@ function stampSource(data) {
     if (body && body.updated) return body.updated;
   }
   return "";
+}
+
+function hostPath() {
+  const files = FileManager.iCloud();
+  return files.joinPath(files.documentsDirectory(), HOST_FILE);
+}
+
+function normalizeHost(raw) {
+  let host = String(raw || "").trim();
+  host = host.replace(/^https?:\/\//i, "");
+  const slash = host.indexOf("/");
+  if (slash !== -1) host = host.slice(0, slash);
+  if (host.endsWith(":8787")) host = host.slice(0, -5);
+  return host.trim();
+}
+
+async function readSavedHost() {
+  const files = FileManager.iCloud();
+  const path = hostPath();
+  if (!files.fileExists(path)) return "";
+  if (!files.isFileDownloaded(path)) await files.downloadFileFromiCloud(path);
+  return normalizeHost(files.readString(path));
+}
+
+function writeSavedHost(host) {
+  FileManager.iCloud().writeString(hostPath(), host + "\n");
+}
+
+async function askHost() {
+  const alert = new Alert();
+  alert.title = "Pi Tailscale address";
+  alert.message = "Enter the Pi's Tailscale name or address. It is saved in Scriptable, not in this script.";
+  alert.addTextField("name or address", "");
+  alert.addAction("Save");
+  alert.addCancelAction("Cancel");
+  const choice = await alert.presentAlert();
+  if (choice === -1) return "";
+  return normalizeHost(alert.textFieldValue(0));
 }
 
 function listed(field) {
@@ -210,18 +248,22 @@ widget.spacing = 1;
 widget.backgroundColor = new Color("#1c1c1e");
 widget.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
 
-const needsAddress = STATUS_URL.indexOf("YOUR_PI_TAILSCALE_ADDRESS") !== -1;
-
 try {
-  if (needsAddress) {
+  let host = await readSavedHost();
+  if (!host && !config.runsInWidget) {
+    host = await askHost();
+    if (host) writeSavedHost(host);
+  }
+  if (!host) {
     showNote(
       widget,
       "Set Tailscale address",
-      "Edit STATUS_URL in this script. Use the Pi's Tailscale address on port 8787. Connect Tailscale on this phone."
+      "Open this script in Scriptable. It asks once for the Pi's Tailscale address and saves it."
     );
   } else {
-    widget.url = STATUS_URL;
-    const request = new Request(STATUS_URL);
+    const statusUrl = "http://" + host + ":8787/status.json";
+    widget.url = statusUrl;
+    const request = new Request(statusUrl);
     request.timeoutInterval = 10;
     const data = await request.loadJSON();
     const names = Object.keys(data);
