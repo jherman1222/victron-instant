@@ -14,7 +14,6 @@
 const HOST_FILE = "victron-status-host";
 const WINDOW_SECONDS = 24 * 60 * 60;
 const SAMPLE_SECONDS = 5 * 60;
-const GAP_SECONDS = 15 * 60;
 
 const VOLTAGE_COLOR = new Color("#64b5ff");
 const WATT_COLOR = new Color("#ffb020");
@@ -132,42 +131,13 @@ function drawSeries(canvas, points, color, plot, start, now, scale) {
   if (!points.length || !scale) return;
   const span = now - start || 1;
   const valueSpan = scale.high - scale.low || 1;
-  let path = null;
-  let count = 0;
-  let previous = null;
-  function pointAt(row) {
-    const x = plot.x + ((row[0] - start) / span) * plot.width;
-    const y = plot.y + plot.height - ((row[1] - scale.low) / valueSpan) * plot.height;
-    return new Point(x, y);
-  }
-  function flush() {
-    if (count === 1 && previous) {
-      canvas.setFillColor(color);
-      canvas.fillEllipse(new Rect(previous.x - 1.5, previous.y - 1.5, 3, 3));
-    } else if (count > 1 && path) {
-      canvas.addPath(path);
-      canvas.setStrokeColor(color);
-      canvas.setLineWidth(2);
-      canvas.strokePath();
-    }
-    path = null;
-    count = 0;
-    previous = null;
-  }
+  canvas.setFillColor(color);
   for (let index = 0; index < points.length; index++) {
     const row = points[index];
-    if (previous && row[0] - points[index - 1][0] > GAP_SECONDS) flush();
-    const point = pointAt(row);
-    if (!path) {
-      path = new Path();
-      path.move(point);
-    } else {
-      path.addLine(point);
-    }
-    previous = point;
-    count += 1;
+    const x = plot.x + ((row[0] - start) / span) * plot.width;
+    const y = plot.y + plot.height - ((row[1] - scale.low) / valueSpan) * plot.height;
+    canvas.fillEllipse(new Rect(x - 1.5, y - 1.5, 3, 3));
   }
-  flush();
 }
 
 function pointAt(row, plot, start, now, scale) {
