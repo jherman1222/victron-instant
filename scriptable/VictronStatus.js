@@ -79,11 +79,17 @@ try {
       if (Object.prototype.hasOwnProperty.call(body, "voltage")) {
         addRow(widget, "Voltage", fmt(body.voltage, " V"));
       }
+      if (Object.prototype.hasOwnProperty.call(body, "current")) {
+        addRow(widget, "Current", fmt(body.current, " A"));
+      }
       if (Object.prototype.hasOwnProperty.call(body, "power")) {
         addRow(widget, "Power", fmt(body.power, " W"));
       }
       if (Object.prototype.hasOwnProperty.call(body, "yield_today")) {
         addRow(widget, "Yield", fmt(body.yield_today, " kWh"));
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "state_of_charge")) {
+        addRow(widget, "Charge", fmt(body.state_of_charge, " %"));
       }
     }
   }

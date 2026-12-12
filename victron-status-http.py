@@ -12,8 +12,15 @@ from pathlib import Path
 
 PORT = 8787
 STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
-PUBLISHED_TYPES = {"solar", "dc-dc"}
-PUBLISHED_FIELDS = ("voltage", "power", "yield_today", "updated")
+PUBLISHED_TYPES = {"solar", "dc-dc", "battery-monitor"}
+PUBLISHED_FIELDS = (
+    "voltage",
+    "current",
+    "power",
+    "yield_today",
+    "state_of_charge",
+    "updated",
+)
 
 
 def public_status():

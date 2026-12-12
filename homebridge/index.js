@@ -6,6 +6,7 @@ const FIELD_LABELS = {
   voltage: "voltage",
   power: "watts",
   yield_today: "yield kWh",
+  state_of_charge: "charge %",
 };
 
 const LIGHT_PROPS = {
@@ -124,6 +125,7 @@ class VictronPlatform {
       const characteristic = service.getCharacteristic(Characteristic.CurrentAmbientLightLevel);
       characteristic.setProps(LIGHT_PROPS);
       const reading = Math.round(Number(value) * 100) / 100;
+      if (!Number.isFinite(reading) || reading < 0) continue;
       if (characteristic.value !== reading) {
         characteristic.updateValue(reading);
         this.log.info("%s %s", tile.name, reading);

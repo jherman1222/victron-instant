@@ -4,7 +4,7 @@ A Raspberry Pi in a van, RV, or solar site listens for Victron Instant Readout o
 
 The Pi stays online through Starlink. Tailscale uses that connection, so nothing has to be port-forwarded on the router. From the Pi's Tailscale address, the same readings show up in Apple Home within a few seconds, and on an iPhone home-screen widget.
 
-Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a light-level sensor. They are light-level sensors so Apple Home does not treat them as temperature or fold them into Climate. Climate stays the HomePod. Home still labels each tile as ambient light. The number on the tile is volts, watts, or kilowatt-hours, depending on the field.
+Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a light-level sensor. They are light-level sensors so Apple Home does not treat them as temperature or fold them into Climate. Climate stays the HomePod. Home still labels each tile as ambient light. The number on the tile is volts, watts, kilowatt-hours, or percent, depending on the field.
 
 The iPhone widget is a Scriptable script. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` into Scriptable yourself and set the URL to `http://<tailscale-ip>:8787/status.json`, with Tailscale turned on.
 
@@ -20,8 +20,11 @@ This repository decodes only the types in this table. There is no generic decode
 | --- | --- | --- |
 | `solar` | `0x01`, solar charger | voltage in volts, power in watts, yield today in kWh |
 | `dc-dc` | `0x04` and `0x0F`, DC-DC converter | voltage in volts |
+| `battery-monitor` | `0x02`, battery monitor | voltage in volts, current in amps, power in watts, state of charge in percent |
 
-Anything else is ignored, even when the key decrypts. A SmartShunt uses the battery-monitor record, and that layout is not in the table. Adding a SmartShunt, or any other missing product, is a pull request that includes that record's layout. Choosing a new name in setup does not add a layout.
+`battery-monitor` is the Instant Readout layout used by a SmartShunt and by a BMV. The record carries voltage, current, and state of charge. It does not carry power. Power in the JSON is voltage times current. Positive current means the battery is charging, and negative current means it is discharging. Time to go, alarm, the auxiliary input, and consumed amp-hours are in the same record and are not published.
+
+Anything else is ignored, even when the key decrypts. An inverter, a SmartLithium battery, or another missing product is a pull request that includes that record's layout. Choosing a new name in setup does not add a layout.
 
 ## What you need
 
@@ -68,7 +71,7 @@ The script first asks how many Victron devices to add. Then, for each one, it as
 1. A name you choose. This is only a label.
 2. Bluetooth address.
 3. Encryption key from VictronConnect. The key is hidden while you type. An all-zero key is rejected.
-4. Device type, `solar` or `dc-dc`.
+4. Device type, `solar`, `dc-dc`, or `battery-monitor`.
 
 In VictronConnect, open the device, tap the gear, open the three-dot menu, and choose **Product info**. Turn on **Instant readout via Bluetooth**. Tap **Show** next to **Instant readout details**. Copy the Bluetooth address and the advertisement key. The key is 32 hexadecimal characters.
 
@@ -79,6 +82,7 @@ The keys file is `~/.config/victron-instant/keys`, mode `600`. Its shape is:
 ```text
 <your_label> <bluetooth-address> <32 hex characters> solar
 <your_label> <bluetooth-address> <32 hex characters> dc-dc
+<your_label> <bluetooth-address> <32 hex characters> battery-monitor
 ```
 
 Spaces in the label are stored as underscores. The angle brackets are placeholders. Running setup does not write addresses or keys into the git checkout. Setup copies the programs to `~/.local/bin/` and rewrites the `/home/jh` paths in those installed copies to the home directory of the user who ran it. Run setup again to replace the keys. It asks before it overwrites the file.
@@ -133,7 +137,7 @@ On the Pi:
 curl -sS http://127.0.0.1:8787/status.json
 ```
 
-Until the first good advertisement, the values are `null`. The object names are the labels you chose. A solar device and a DC-DC device look like this:
+Until the first good advertisement, the values are `null`. The object names are the labels you chose. A solar device, a DC-DC device, and a battery monitor look like this:
 
 ```json
 {
@@ -148,11 +152,19 @@ Until the first good advertisement, the values are `null`. The object names are 
     "type": "dc-dc",
     "voltage": null,
     "updated": null
+  },
+  "<your battery label>": {
+    "type": "battery-monitor",
+    "voltage": null,
+    "current": null,
+    "power": null,
+    "state_of_charge": null,
+    "updated": null
   }
 }
 ```
 
-`voltage` is volts. `power` is watts. `yield_today` is kilowatt-hours today. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
+`voltage` is volts. `current` is amps, and it is present for a battery monitor. `power` is watts. On a solar charger that watts value is the field from the solar record. On a battery monitor it is voltage times current. `yield_today` is kilowatt-hours today. `state_of_charge` is percent. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
 
 From another device on the van LAN, open `http://<the-pi-on-the-van-lan>:8787/status.json`. From the phone, turn Tailscale on and open `http://<tailscale-ip>:8787/status.json`. Both hit the same server.
 
@@ -170,7 +182,7 @@ Add this platform to the Homebridge config and restart Homebridge after the read
 
 The published plugin looks for `/home/jh/.local/share/victron-instant/status.json`. The copy setup installs uses the home directory of the user who ran it. Set `statusFile` on the platform only if the JSON lives somewhere else.
 
-For each device, Homebridge adds one light-level sensor per value that type publishes. The tile title is your label plus the field: voltage, watts, or yield kWh. A `solar` device gets three tiles. A `dc-dc` device gets one, for voltage.
+For each device, Homebridge adds one light-level sensor per value that type publishes and that fits a light-level tile. The tile title is your label plus the field: voltage, watts, yield kWh, or charge %. A `solar` device gets three tiles. A `dc-dc` device gets one, for voltage. A `battery-monitor` device gets voltage, watts, and charge. Current stays in the JSON and the widget, because it is signed. While battery-monitor power is negative, the watts tile is left as it was, because a light-level sensor does not go below zero.
 
 Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that path is Tailscale over Starlink: the phone reaches Homebridge on the Pi.
 
@@ -194,13 +206,13 @@ The file in this repository keeps the placeholder. Setup does not fill in the Pi
 
 A person, or a coding agent pointed at this repository, can run `setup.sh` on a Pi for devices they do not own. That writes the keys only on that Pi. It does not add the agent, or that person, as a contributor to this project.
 
-Improvements belong in a pull request. The one this code is missing most often is support for another device type. Open that pull request with the Instant Readout layout for the new record. A SmartShunt is that kind of change: the battery-monitor record is not decoded today, and a label in the keys file will not make it appear.
+Improvements belong in a pull request. The one this code is missing most often is support for another device type. Open that pull request with the Instant Readout layout for the new record. A label in the keys file does not add a layout that is not in the table above.
 
 ## What is in this repository
 
 | Path | Role |
 | --- | --- |
-| `victron-instant.py` | Passive scan, decrypt with the layout for `solar` or `dc-dc`, write JSON |
+| `victron-instant.py` | Passive scan, decrypt with the layout for `solar`, `dc-dc`, or `battery-monitor`, write JSON |
 | `victron-status-http.py` | JSON on port 8787, every interface |
 | `homebridge/` | Homebridge platform `VictronInstant`. One light-level sensor per published value |
 | `systemd/` | User service units. Setup rewrites the `/home/jh` paths when it installs them |

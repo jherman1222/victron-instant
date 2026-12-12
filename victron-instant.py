@@ -16,9 +16,10 @@ FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
 COMPANY = 0x02E1
 # Each product type has its own Instant Readout layout. These are the only
 # layouts this file decodes:
-#   solar  record 0x01
-#   dc-dc  records 0x04 and 0x0F
-SUPPORTED_TYPES = ("solar", "dc-dc")
+#   solar            record 0x01
+#   dc-dc            records 0x04 and 0x0F
+#   battery-monitor  record 0x02
+SUPPORTED_TYPES = ("solar", "dc-dc", "battery-monitor")
 
 
 def log(msg):
@@ -163,6 +164,51 @@ def parse_dc_dc_voltage(readout, plain):
     return {"voltage": round(voltage, 2)}
 
 
+def parse_battery_monitor(plain):
+    """Battery monitor record 0x02 (SmartShunt and BMV).
+
+    Decrypted bits, which start after the record header:
+      16 time to go, 16 voltage, 16 alarm, 16 aux, 2 aux mode,
+      22 current, 20 consumed Ah, 10 state of charge.
+    Voltage is signed 0.01 V, unavailable at 0x7FFF.
+    Current is signed 0.001 A, unavailable at unsigned 0x3FFFFF.
+    State of charge is unsigned 0.1%, unavailable at 0x3FF.
+    Power is not in the record. It is voltage times current, in watts.
+    Positive current means the battery is charging.
+    """
+    if len(plain) * 8 < 118:
+        return None
+    reader = BitReader(plain)
+    reader.read_unsigned_int(16)
+    voltage_raw = reader.read_signed_int(16)
+    reader.read_unsigned_int(16)
+    reader.read_unsigned_int(16)
+    reader.read_unsigned_int(2)
+    current_raw = reader.read_unsigned_int(22)
+    reader.read_unsigned_int(20)
+    soc_raw = reader.read_unsigned_int(10)
+    if voltage_raw == 0x7FFF or current_raw == 0x3FFFFF:
+        return None
+    voltage = voltage_raw / 100
+    if not (0 <= voltage <= 80):
+        return None
+    if current_raw & (1 << 21):
+        current_raw -= 1 << 22
+    current = current_raw / 1000
+    if soc_raw == 0x3FF:
+        soc = None
+    else:
+        soc = soc_raw / 10
+        if not (0 <= soc <= 100):
+            return None
+    return {
+        "voltage": round(voltage, 2),
+        "current": round(current, 3),
+        "power": round(voltage * current, 1),
+        "state_of_charge": None if soc is None else round(soc, 1),
+    }
+
+
 def decode(key, record, kind):
     blob = record[2:] if len(record) > 2 else record
     parsed = decrypt_payload(key, blob)
@@ -173,6 +219,8 @@ def decode(key, record, kind):
         return parse_solar(plain)
     if kind == "dc-dc":
         return parse_dc_dc_voltage(readout, plain)
+    if kind == "battery-monitor" and readout == 0x02:
+        return parse_battery_monitor(plain)
     return None
 
 
@@ -294,6 +342,15 @@ def empty_device(kind):
         return {
             "type": "dc-dc",
             "voltage": None,
+            "updated": None,
+        }
+    if kind == "battery-monitor":
+        return {
+            "type": "battery-monitor",
+            "voltage": None,
+            "current": None,
+            "power": None,
+            "state_of_charge": None,
             "updated": None,
         }
     return None

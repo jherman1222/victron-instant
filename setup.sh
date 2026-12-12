@@ -16,7 +16,7 @@ UNIT_DIR="${HOME_DIR}/.config/systemd/user"
 KEYS_FILE="${CONFIG_DIR}/keys"
 
 # Keep this list identical to SUPPORTED_TYPES in victron-instant.py.
-SUPPORTED_TYPES=(solar dc-dc)
+SUPPORTED_TYPES=(solar dc-dc battery-monitor)
 
 LABELS=()
 MACS=()
@@ -123,8 +123,8 @@ require_tools() {
 
 require_template() {
   local reader="${ROOT}/victron-instant.py"
-  grep -q 'SUPPORTED_TYPES = ("solar", "dc-dc")' "$reader" \
-    || die "victron-instant.py does not list the solar and dc-dc layouts this setup expects."
+  grep -q 'SUPPORTED_TYPES = ("solar", "dc-dc", "battery-monitor")' "$reader" \
+    || die "victron-instant.py does not list the layouts this setup expects."
 }
 
 prompt_count() {
@@ -184,9 +184,10 @@ prompt_one() {
     echo "Enter the 32 hex characters from Instant readout details. The key is not shown as you type." >&2
   done
   echo "Device type must be one of: ${SUPPORTED_TYPES[*]}" >&2
-  echo "  solar  record 0x01, solar charger: voltage, power, yield today" >&2
-  echo "  dc-dc  records 0x04 and 0x0F, DC-DC converter: voltage" >&2
-  echo "Any other product type, such as a SmartShunt, is not decoded." >&2
+  echo "  solar            record 0x01, solar charger: voltage, power, yield today" >&2
+  echo "  dc-dc            records 0x04 and 0x0F, DC-DC converter: voltage" >&2
+  echo "  battery-monitor  record 0x02, SmartShunt or BMV: voltage, current, power, state of charge" >&2
+  echo "Another product type is not decoded until a pull request adds its record layout." >&2
   while true; do
     read -r -p "Device type: " kind
     kind="$(trim "$kind")"
@@ -194,7 +195,7 @@ prompt_one() {
     if in_list "$kind" "${SUPPORTED_TYPES[@]}"; then
       break
     fi
-    echo "Choose solar or dc-dc. Another type needs a pull request that adds its record layout." >&2
+    echo "Choose solar, dc-dc, or battery-monitor. Another type needs a pull request that adds its record layout." >&2
   done
   LABELS+=("$token")
   MACS+=("$norm_mac")
