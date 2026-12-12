@@ -42,27 +42,32 @@ function fmt(value, suffix) {
 function addRow(widget, label, value) {
   const row = widget.addStack();
   row.layoutHorizontally();
+  row.centerAlignContent();
   const name = row.addText(label);
-  name.font = Font.mediumSystemFont(13);
+  name.font = Font.mediumSystemFont(9);
   name.textColor = new Color("#d0d0d4");
-  row.addSpacer();
+  name.lineLimit = 1;
+  row.addSpacer(4);
   const reading = row.addText(value);
-  reading.font = Font.boldSystemFont(13);
+  reading.font = Font.boldSystemFont(9);
   reading.textColor = Color.white();
+  reading.lineLimit = 1;
 }
 
 function showNote(widget, title, message) {
   const heading = widget.addText(title);
-  heading.font = Font.boldSystemFont(15);
+  heading.font = Font.boldSystemFont(11);
   heading.textColor = Color.white();
-  widget.addSpacer(6);
+  heading.lineLimit = 1;
+  widget.addSpacer(2);
   const note = widget.addText(message);
-  note.font = Font.systemFont(12);
+  note.font = Font.systemFont(9);
   note.textColor = new Color("#aeaeb2");
 }
 
 const widget = new ListWidget();
-widget.setPadding(12, 14, 12, 14);
+widget.setPadding(4, 8, 4, 8);
+widget.spacing = 1;
 widget.backgroundColor = new Color("#1c1c1e");
 widget.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
 
@@ -81,25 +86,31 @@ try {
     request.timeoutInterval = 10;
     const data = await request.loadJSON();
     const title = widget.addText("Victron");
-    title.font = Font.boldSystemFont(15);
+    title.font = Font.boldSystemFont(11);
     title.textColor = Color.white();
+    title.lineLimit = 1;
     const names = Object.keys(data);
     if (!names.length) {
-      widget.addSpacer(6);
+      widget.addSpacer(2);
       showNote(widget, "No devices", "The Pi has not published a device yet.");
     }
     for (let index = 0; index < names.length; index++) {
       const name = names[index];
       const body = data[name];
       if (!body || typeof body !== "object") continue;
-      widget.addSpacer(6);
-      const heading = widget.addText(name);
-      heading.font = Font.boldSystemFont(13);
+      const headingRow = widget.addStack();
+      headingRow.layoutHorizontally();
+      headingRow.centerAlignContent();
+      const heading = headingRow.addText(name);
+      heading.font = Font.boldSystemFont(10);
       heading.textColor = Color.white();
+      heading.lineLimit = 1;
       if (body.type) {
-        const kind = widget.addText(String(body.type));
-        kind.font = Font.systemFont(11);
+        headingRow.addSpacer(4);
+        const kind = headingRow.addText(String(body.type));
+        kind.font = Font.systemFont(8);
         kind.textColor = new Color("#aeaeb2");
+        kind.lineLimit = 1;
       }
       for (let fieldIndex = 0; fieldIndex < FIELDS.length; fieldIndex++) {
         const field = FIELDS[fieldIndex];
@@ -118,7 +129,7 @@ try {
 }
 
 if (!config.runsInWidget) {
-  await widget.presentMedium();
+  await widget.presentSmall();
 }
 Script.setWidget(widget);
 Script.complete();
