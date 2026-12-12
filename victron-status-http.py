@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Serve the Victron status file on the LAN address only."""
+"""Serve Victron status JSON on port 8787.
+
+The socket listens on every interface, so the van LAN and Tailscale can
+both open it. The phone widget uses the Pi's Tailscale address. This
+file does not contain that address.
+"""
 import json
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-HOST = "YOUR_PI_IP"
 PORT = 8787
 STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
 
@@ -49,8 +54,25 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+class StatusServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+    def __init__(self, server_address, handler):
+        if server_address and server_address[0] == "::":
+            self.address_family = socket.AF_INET6
+        super().__init__(server_address, handler)
+
+    def server_bind(self):
+        if self.address_family == socket.AF_INET6:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
 def main():
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    try:
+        server = StatusServer(("::", PORT), Handler)
+    except OSError:
+        server = StatusServer(("0.0.0.0", PORT), Handler)
     server.serve_forever()
 
 

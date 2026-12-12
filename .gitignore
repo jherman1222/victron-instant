@@ -1,0 +1,7 @@
+# setup.sh writes keys and readings under the home directory.
+# If a copy lands in this checkout, do not commit it.
+keys
+status.json
+*.key
+__pycache__/
+*.pyc
