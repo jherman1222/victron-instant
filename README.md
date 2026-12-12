@@ -4,12 +4,7 @@
 
 A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. A 0.3 m VE.Direct cable plus a GlobalLink 520, the small remote box instead of a Cerbo GX, is $234.60 on Powerwerx ($17.85 plus $216.75). The project is free, open source, and customizable. The iPhone widgets are features Victron does not offer: Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
 
-```mermaid
-flowchart TD
-  ble["Victron BLE advertisement"] --> pi["Pi decrypts Instant Readout"]
-  pi --> home["Homebridge exposes it to Apple Home"]
-  pi --> widgets["HTTP JSON status, read by Scriptable widgets"]
-```
+![Victron BLE to the Pi, then a split. One branch is optional Apple Home via Homebridge. The other is the HTTP JSON the iPhone widgets read. The widgets do not depend on Home.](docs/data-path.png)
 
 Away from the van, the Pi needs internet and the phone needs a path to the Pi. Starlink is one way to get that internet, not a requirement. Tailscale is what this project uses. Another VPN, or a reachable address, can work. It cannot be viewed remotely with no path to the Pi. On the van LAN, the phone can open the Pi directly.
 
@@ -268,6 +263,10 @@ The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronT
 Paste the script. It uses the same saved host as the status widget. Run it once in the Scriptable app if that host is not saved yet. Do not put the address in the script. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the last 24 hours, or 10 W when the day is flatter than that. The horizontal axis is one solar day, 6:00 on the left through 6:00 the next day on the right, labeled every 3 hours. Before noon the chart keeps the previous 6:00-to-6:00 day so overnight voltage stays visible. At noon it rolls forward. A vertical mark shows the current time when it falls inside that day. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
+
+## Untested
+
+Android widgets and Google Home are not implemented. The JSON is the hook. Community work is needed to flesh them out.
 
 ## Contributing
 
