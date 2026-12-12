@@ -4,7 +4,7 @@
 
 Tips: This is free and open source, and if you use it a few dollars is welcome at https://www.paypal.me/Metaldetected.
 
-Feature requests are welcome.
+Feature requests are welcome. I would love to make this better with contributors, forks, and community involvement. I want notification features, a better UI, and more Pi-integrated remote monitoring widgets.
 
 ## TLDR
 
