@@ -22,6 +22,7 @@ PUBLISHED_FIELDS = (
     "Vmax",
     "Vmin",
     "Pmax",
+    "array_watts",
     "samples",
     "updated",
 )

@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 KEYS_PATH = Path("/home/jh/.config/victron-instant/keys")
+ARRAY_WATTS_PATH = Path("/home/jh/.config/victron-instant/array-watts")
 STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
 HISTORY_PATH = Path("/home/jh/.local/share/victron-instant/history.json")
 FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
@@ -29,6 +30,29 @@ SUPPORTED_TYPES = ("solar", "dc-dc", "battery-monitor")
 
 def log(msg):
     print(msg, flush=True)
+
+
+def load_array_watts():
+    """Full-scale watts for the solar power bar. Missing means use Pmax."""
+    try:
+        text = ARRAY_WATTS_PATH.read_text().strip()
+    except OSError:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def apply_array_watts(status, watts):
+    if watts is None:
+        return
+    for body in status.values():
+        if isinstance(body, dict) and body.get("type") == "solar":
+            body["array_watts"] = watts
 
 
 def load_keys():
@@ -610,6 +634,7 @@ def main():
     history.load()
     device_names = [dev["name"] for dev in devices.values()]
     status = blank_status(devices)
+    apply_array_watts(status, load_array_watts())
     now = time.time()
     history.refresh(status, devices, now)
     write_status(status)

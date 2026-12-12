@@ -14,6 +14,8 @@ BIN_DIR="${HOME_DIR}/.local/bin"
 CONFIG_DIR="${HOME_DIR}/.config/victron-instant"
 UNIT_DIR="${HOME_DIR}/.config/systemd/user"
 KEYS_FILE="${CONFIG_DIR}/keys"
+ARRAY_WATTS_FILE="${CONFIG_DIR}/array-watts"
+ARRAY_WATTS=""
 
 # Keep this list identical to SUPPORTED_TYPES in victron-instant.py.
 SUPPORTED_TYPES=(solar dc-dc battery-monitor)
@@ -217,12 +219,37 @@ collect_devices() {
   done
 }
 
+prompt_array_watts() {
+  local watts=""
+  echo >&2
+  echo "Solar array wattage is the full mark of the power bar. Asked once, not per device." >&2
+  echo "Leave it blank to use the highest solar watts seen." >&2
+  while true; do
+    read -r -p "Array wattage (watts): " watts
+    watts="$(trim "$watts")"
+    if [[ -z "$watts" ]]; then
+      ARRAY_WATTS=""
+      return 0
+    fi
+    if [[ "$watts" =~ ^[1-9][0-9]*$ ]]; then
+      ARRAY_WATTS="$watts"
+      return 0
+    fi
+    echo "Enter a whole number of watts, or leave it blank." >&2
+  done
+}
+
 confirm_install() {
   local index
   echo "Devices that will be installed (keys stay hidden):"
   for index in "${!DISPLAY[@]}"; do
     echo "  ${DISPLAY[$index]}  ${TYPES[$index]}  ${MACS[$index]}"
   done
+  if [[ -n "$ARRAY_WATTS" ]]; then
+    echo "Array wattage: ${ARRAY_WATTS} W"
+  else
+    echo "Array wattage: unset, so the power bar uses the highest solar watts seen"
+  fi
   if [[ -f "$KEYS_FILE" ]]; then
     echo "This replaces ${KEYS_FILE}."
   fi
@@ -249,6 +276,18 @@ write_keys() {
     } > "$KEYS_FILE"
   )
   chmod 600 "$KEYS_FILE"
+}
+
+write_array_watts() {
+  refuse_inside_repo "$ARRAY_WATTS_FILE"
+  mkdir -p "$CONFIG_DIR"
+  chmod 700 "$CONFIG_DIR"
+  if [[ -z "$ARRAY_WATTS" ]]; then
+    rm -f "$ARRAY_WATTS_FILE"
+    return 0
+  fi
+  printf '%s\n' "$ARRAY_WATTS" > "$ARRAY_WATTS_FILE"
+  chmod 644 "$ARRAY_WATTS_FILE"
 }
 
 rewrite_installed_files() {
@@ -384,8 +423,10 @@ main() {
   echo "The name is only a label. The device type selects the record layout."
   echo
   collect_devices
+  prompt_array_watts
   confirm_install
   write_keys
+  write_array_watts
   rewrite_installed_files
   assert_checkout_clean
   enable_services
