@@ -40,8 +40,8 @@ const POWER_BAR = new Color("#ffb020");
 const TRACK = new Color("#3a3a3c");
 const BAR_WIDTH = 147;
 const BAR_HEIGHT = 18;
-const STARTER_BAR = [11.8, 12.4];
-const HOUSE_BAR = [12.0, 14.4];
+const STARTER_BAR = [11.8, 12.3];
+const HOUSE_BAR = [12.0, 13.6];
 
 function fmt(value, suffix) {
   if (value === null || value === undefined || value === "") {
