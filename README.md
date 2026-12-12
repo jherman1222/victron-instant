@@ -1,5 +1,11 @@
 # Victron Instant
 
+![Status and trend widgets on a phone](docs/widgets-full.jpg)
+
+Tips: This is free and open source, and if you use it a few dollars is welcome at https://www.paypal.me/Metaldetected.
+
+Feature requests are welcome.
+
 ## TLDR
 
 This project shows live widgets of Victron data for different Victron product types. A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. A 0.3 m VE.Direct cable plus a GlobalLink 520, the small remote box instead of a Cerbo GX, is $234.60 on Powerwerx ($17.85 plus $216.75). The project is free, open source, and customizable. The iPhone widgets are features Victron does not offer: Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
@@ -13,10 +19,6 @@ Away from the van, the Pi needs internet and the phone needs a path to the Pi. S
 The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw.
 
 Apple Home shows these values as lux sensors because that is how the numbers are carried. The tile says lux. The number is volts, watts, kilowatt-hours, or percent. The Scriptable widgets do not need an Apple Home hub, because they read the Pi directly. Apple Home away from the LAN needs a Home hub, a HomePod or Apple TV. Google Home is not included.
-
-Tips: This is free and open source, and if you use it a few dollars is welcome at https://www.paypal.me/Metaldetected.
-
-![Status and trend widgets on a phone](docs/widgets-full.jpg)
 
 Contributions are welcome. Improve the UI or the features, open a pull request, fork the repo, and star it.
 
