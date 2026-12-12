@@ -199,16 +199,16 @@ function drawNow(canvas, plot, start, end, now) {
 }
 
 function drawAverages(canvas, width, y, voltageText, wattText) {
-  canvas.setFont(Font.boldSystemFont(12));
+  canvas.setFont(Font.boldSystemFont(13));
   if (voltageText) {
     canvas.setTextAlignedLeft();
     canvas.setTextColor(VOLTAGE_COLOR);
-    canvas.drawTextInRect(voltageText, new Rect(4, y, width / 2 - 8, 14));
+    canvas.drawTextInRect(voltageText, new Rect(14, y, width / 2 - 20, 16));
   }
   if (wattText) {
     canvas.setTextAlignedRight();
     canvas.setTextColor(WATT_COLOR);
-    canvas.drawTextInRect(wattText, new Rect(width / 2, y, width / 2 - 6, 14));
+    canvas.drawTextInRect(wattText, new Rect(width / 2, y, width / 2 - 16, 16));
   }
 }
 
@@ -220,7 +220,7 @@ function drawTrend(lines, day, now, style) {
   canvas.opaque = false;
   canvas.respectScreenScale = true;
   const gutter = 44;
-  const bottom = 32;
+  const bottom = 50;
   const top = 18;
   const plot = new Rect(gutter, top, width - gutter * 2, height - top - bottom);
   const voltageScale = {low: VOLTAGE_LOW, high: VOLTAGE_HIGH};
@@ -236,7 +236,7 @@ function drawTrend(lines, day, now, style) {
   drawAverages(
     canvas,
     width,
-    plot.y + plot.height + 16,
+    plot.y + plot.height + 18,
     voltageAvg === null ? "" : voltageAvg.toFixed(2) + " V",
     wattAvg === null ? "" : formatWatts(wattAvg) + " W"
   );

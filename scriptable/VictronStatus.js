@@ -69,7 +69,11 @@ function clockTime(updated) {
   if (typeof updated !== "string") return "";
   const match = updated.match(/T(\d{2}):(\d{2})/);
   if (!match) return "";
-  return match[1] + ":" + match[2];
+  let hour = Number(match[1]);
+  const suffix = hour < 12 ? "a" : "p";
+  hour = hour % 12;
+  if (hour === 0) hour = 12;
+  return hour + ":" + match[2] + suffix;
 }
 
 function stampSource(data) {
