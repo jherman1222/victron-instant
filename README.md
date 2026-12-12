@@ -275,6 +275,8 @@ This widget is the solar charge controller only: battery voltage and solar watts
 
 Improvements are welcome. That includes the widget UI, the reader, Homebridge, and new features. Open a pull request, fork the repository, and star it if you use it.
 
+Tips: If this project is useful, a couple of dollars is welcome at https://www.paypal.me/Metaldetected.
+
 The gap this code hits most often is another device type. Open that pull request with the Instant Readout layout for the new record. A label in the keys file does not add a layout that is not in the table above.
 
 A person, or a coding agent pointed at this repository, can run `setup.sh` on a Pi for devices they do not own. That writes the keys only on that Pi. It does not add the agent, or that person, as a contributor to this project.
