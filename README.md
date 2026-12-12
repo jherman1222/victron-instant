@@ -6,6 +6,8 @@ A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the
 
 ![Victron BLE to the Pi, then a split. One branch is optional Apple Home via Homebridge. The other is the HTTP JSON the iPhone widgets read. The widgets do not depend on Home.](docs/data-path.png)
 
+The readings are live, but not a fast refresh. The Pi only listens to advertisements. It does not hold a Bluetooth connection, so the VictronConnect app can still connect when a phone is in range.
+
 Away from the van, the Pi needs internet and the phone needs a path to the Pi. Starlink is one way to get that internet, not a requirement. Tailscale is what this project uses. Another VPN, or a reachable address, can work. It cannot be viewed remotely with no path to the Pi. On the van LAN, the phone can open the Pi directly.
 
 The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw.
