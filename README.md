@@ -146,9 +146,9 @@ Until the first good advertisement, the values are `null`. The object names are 
     "voltage": null,
     "power": null,
     "yield_today": null,
-    "voltage_high_24h": null,
-    "voltage_low_24h": null,
-    "power_high_24h": null,
+    "Vmax": null,
+    "Vmin": null,
+    "Pmax": null,
     "samples": {
       "voltage": [],
       "power": []
@@ -158,8 +158,8 @@ Until the first good advertisement, the values are `null`. The object names are 
   "<your other label>": {
     "type": "dc-dc",
     "voltage": null,
-    "voltage_high_24h": null,
-    "voltage_low_24h": null,
+    "Vmax": null,
+    "Vmin": null,
     "updated": null
   },
   "<your battery label>": {
@@ -168,8 +168,8 @@ Until the first good advertisement, the values are `null`. The object names are 
     "current": null,
     "power": null,
     "state_of_charge": null,
-    "voltage_high_24h": null,
-    "voltage_low_24h": null,
+    "Vmax": null,
+    "Vmin": null,
     "samples": {
       "voltage": []
     },
@@ -180,7 +180,7 @@ Until the first good advertisement, the values are `null`. The object names are 
 
 `voltage` is volts. `current` is amps, and it is present for a battery monitor. `power` is watts. On a solar charger that watts value is the field from the solar record. On a battery monitor it is voltage times current. `yield_today` is kilowatt-hours today. `state_of_charge` is percent. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
 
-`voltage_high_24h` and `voltage_low_24h` are the highest and lowest voltage in that device's samples from the past 24 hours. `power_high_24h` is only on a solar device. It is the highest solar watts in those samples.
+`Vmax` and `Vmin` are the highest and lowest voltage in that device's samples from the past 24 hours. `Pmax` is only on a solar device. It is the highest solar watts in those samples.
 
 `samples` is the low-resolution series for the trend widget. On a battery monitor, `samples.voltage` is `[[unix time, volts], ...]`. On a solar device, `samples.voltage` is that charger's battery voltage and `samples.power` is `[[unix time, watts], ...]`. A DC-DC device has no `samples` field. Until the first sample, the arrays are empty.
 
@@ -222,7 +222,7 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 4. Run the script once in Scriptable. It previews the small widget, the 2×2 square.
 5. Add a small Scriptable widget to the iPhone home screen and choose this script. The type and spacing fit that square for one device with the default rows, including the three rolling 24-hour rows.
 
-The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row. The widget prints `voltage_high_24h` as Vmax, `voltage_low_24h` as Vmin, and `power_high_24h` as Pmax. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
+The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row. The rolling names in that list are `Vmax`, `Vmin`, and `Pmax`, the same keys as the status JSON. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 

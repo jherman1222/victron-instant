@@ -14,9 +14,9 @@ const FIELDS = [
   "power",
   "yield_today",
   "state_of_charge",
-  "voltage_high_24h",
-  "voltage_low_24h",
-  "power_high_24h",
+  "Vmax",
+  "Vmin",
+  "Pmax",
 ];
 
 const STATUS_URL = "http://YOUR_PI_TAILSCALE_ADDRESS:8787/status.json";
@@ -27,9 +27,9 @@ const ROW_TEXT = {
   power: ["Power", " W"],
   yield_today: ["Yield", " kWh"],
   state_of_charge: ["Charge", " %"],
-  voltage_high_24h: ["Vmax", " V"],
-  voltage_low_24h: ["Vmin", " V"],
-  power_high_24h: ["Pmax", " W"],
+  Vmax: ["Vmax", " V"],
+  Vmin: ["Vmin", " V"],
+  Pmax: ["Pmax", " W"],
 };
 
 function fmt(value, suffix) {

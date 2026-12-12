@@ -344,9 +344,9 @@ def empty_device(kind):
             "voltage": None,
             "power": None,
             "yield_today": None,
-            "voltage_high_24h": None,
-            "voltage_low_24h": None,
-            "power_high_24h": None,
+            "Vmax": None,
+            "Vmin": None,
+            "Pmax": None,
             "samples": {"voltage": [], "power": []},
             "updated": None,
         }
@@ -354,8 +354,8 @@ def empty_device(kind):
         return {
             "type": "dc-dc",
             "voltage": None,
-            "voltage_high_24h": None,
-            "voltage_low_24h": None,
+            "Vmax": None,
+            "Vmin": None,
             "updated": None,
         }
     if kind == "battery-monitor":
@@ -365,8 +365,8 @@ def empty_device(kind):
             "current": None,
             "power": None,
             "state_of_charge": None,
-            "voltage_high_24h": None,
-            "voltage_low_24h": None,
+            "Vmax": None,
+            "Vmin": None,
             "samples": {"voltage": []},
             "updated": None,
         }
@@ -472,7 +472,7 @@ class RollingHistory:
         voltage_rows = self._rows(name, "voltage", now)
         high = max((row[1] for row in voltage_rows), default=None)
         low = min((row[1] for row in voltage_rows), default=None)
-        for key, value in (("voltage_high_24h", high), ("voltage_low_24h", low)):
+        for key, value in (("Vmax", high), ("Vmin", low)):
             if body.get(key) != value:
                 body[key] = value
                 changed = True
@@ -480,8 +480,8 @@ class RollingHistory:
         if kind == "solar":
             power_rows = self._rows(name, "power", now)
             peak = max((row[1] for row in power_rows), default=None)
-            if body.get("power_high_24h") != peak:
-                body["power_high_24h"] = peak
+            if body.get("Pmax") != peak:
+                body["Pmax"] = peak
                 changed = True
         samples = None
         if kind == "battery-monitor":
