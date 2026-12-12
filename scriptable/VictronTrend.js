@@ -10,20 +10,25 @@
 //
 // The Pi stores samples about every 5 minutes. This chart uses a solar
 // charge controller only: its battery voltage and its solar watts.
+// The X axis is one solar day, 6:00 through 6:00 the next day. Before
+// noon it keeps the previous day so overnight voltage stays visible.
 
 const HOST_FILE = "victron-status-host";
-const WINDOW_SECONDS = 24 * 60 * 60;
 const SAMPLE_SECONDS = 5 * 60;
+const VOLTAGE_LOW = 11;
+const VOLTAGE_HIGH = 14.4;
+const WATT_FLOOR = 10;
+const HOUR_LABELS = ["6a", "9a", "12p", "3p", "6p", "9p", "12a", "3a", "6a"];
 
 const VOLTAGE_COLOR = new Color("#64b5ff");
 const WATT_COLOR = new Color("#ffb020");
 const LABEL_COLOR = new Color("#aeaeb2");
+const GRID_COLOR = new Color("#3a3a3c");
+const NOW_COLOR = new Color("#f2f2f7");
 
 function canvasSize(family) {
-  if (family === "large") {
-    return {width: 360, height: 376, title: 14, tick: 12, marker: 12, dot: 7};
-  }
-  return {width: 360, height: 169, title: 12, tick: 11, marker: 10, dot: 6};
+  if (family === "large") return {width: 360, height: 376, tick: 12};
+  return {width: 360, height: 169, tick: 11};
 }
 
 function hostPath() {
@@ -64,7 +69,7 @@ async function askHost() {
   return normalizeHost(alert.textFieldValue(0));
 }
 
-function inWindow(rows, start, now) {
+function inWindow(rows, start, end) {
   const kept = [];
   if (!rows) return kept;
   for (let index = 0; index < rows.length; index++) {
@@ -73,38 +78,52 @@ function inWindow(rows, start, now) {
     const stamp = Number(row[0]);
     const value = Number(row[1]);
     if (!isFinite(stamp) || !isFinite(value)) continue;
-    if (stamp >= start && stamp <= now) kept.push([stamp, value]);
+    if (stamp >= start && stamp <= end) kept.push([stamp, value]);
   }
   return kept;
 }
 
-function collect(data, start, now) {
+function seriesMax(rows) {
+  let high = 0;
+  if (!rows) return high;
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    if (!row || row.length < 2) continue;
+    const value = Number(row[1]);
+    if (isFinite(value) && value > high) high = value;
+  }
+  return high;
+}
+
+function solarDay(nowSeconds) {
+  const now = new Date(nowSeconds * 1000);
+  const start = new Date(now.getTime());
+  start.setHours(6, 0, 0, 0);
+  if (now.getHours() < 12) start.setDate(start.getDate() - 1);
+  const startSeconds = start.getTime() / 1000;
+  return {start: startSeconds, end: startSeconds + 24 * 60 * 60};
+}
+
+function clockTime(updated) {
+  if (typeof updated !== "string") return "";
+  const match = updated.match(/T(\d{2}):(\d{2})/);
+  if (!match) return "";
+  return match[1] + ":" + match[2];
+}
+
+function collect(data, start, end) {
   const names = Object.keys(data);
   for (let index = 0; index < names.length; index++) {
     const body = data[names[index]];
     if (!body || body.type !== "solar" || !body.samples) continue;
     return {
-      voltage: inWindow(body.samples.voltage, start, now),
-      watts: inWindow(body.samples.power, start, now),
+      voltage: inWindow(body.samples.voltage, start, end),
+      watts: inWindow(body.samples.power, start, end),
+      updated: body.updated,
+      wattPeak: seriesMax(body.samples.power),
     };
   }
-  return {voltage: [], watts: []};
-}
-
-function extent(points) {
-  if (!points.length) return null;
-  let low = points[0][1];
-  let high = points[0][1];
-  for (let index = 1; index < points.length; index++) {
-    if (points[index][1] < low) low = points[index][1];
-    if (points[index][1] > high) high = points[index][1];
-  }
-  const pad = low === high ? 0.5 : (high - low) * 0.18;
-  return {low: low - pad, high: high + pad, dataLow: low, dataHigh: high};
-}
-
-function formatVoltage(value) {
-  return (Math.round(value * 100) / 100).toFixed(2);
+  return {voltage: [], watts: [], updated: "", wattPeak: 0};
 }
 
 function formatWatts(value) {
@@ -112,195 +131,99 @@ function formatWatts(value) {
   return String(Math.round(value * 10) / 10);
 }
 
-function extremes(points) {
-  if (!points.length) return [];
-  let highIndex = 0;
-  let lowIndex = 0;
-  for (let index = 1; index < points.length; index++) {
-    if (points[index][1] > points[highIndex][1]) highIndex = index;
-    if (points[index][1] < points[lowIndex][1]) lowIndex = index;
-  }
-  if (highIndex === lowIndex) return [{row: points[highIndex], kind: "flat"}];
-  return [
-    {row: points[highIndex], kind: "high"},
-    {row: points[lowIndex], kind: "low"},
-  ];
-}
-
-function drawSeries(canvas, points, color, plot, start, now, scale) {
-  if (!points.length || !scale) return;
-  const span = now - start || 1;
-  const valueSpan = scale.high - scale.low || 1;
-  canvas.setFillColor(color);
-  for (let index = 0; index < points.length; index++) {
-    const row = points[index];
-    const x = plot.x + ((row[0] - start) / span) * plot.width;
-    const y = plot.y + plot.height - ((row[1] - scale.low) / valueSpan) * plot.height;
-    canvas.fillEllipse(new Rect(x - 1.5, y - 1.5, 3, 3));
-  }
-}
-
-function pointAt(row, plot, start, now, scale) {
-  const span = now - start || 1;
-  const valueSpan = scale.high - scale.low || 1;
-  return new Point(
-    plot.x + ((row[0] - start) / span) * plot.width,
-    plot.y + plot.height - ((row[1] - scale.low) / valueSpan) * plot.height
-  );
-}
-
-function drawAxis(canvas, x, top, bottom, color) {
+function drawVertical(canvas, x, top, bottom, color, width) {
   const path = new Path();
   path.move(new Point(x, top));
   path.addLine(new Point(x, bottom));
   canvas.addPath(path);
   canvas.setStrokeColor(color);
-  canvas.setLineWidth(2);
+  canvas.setLineWidth(width);
   canvas.strokePath();
 }
 
-function drawMarker(canvas, point, text, color, plot, style, horizontal, vertical) {
-  const radius = style.dot / 2;
-  canvas.setFillColor(new Color("#1c1c1e"));
-  canvas.fillEllipse(new Rect(point.x - radius - 1.5, point.y - radius - 1.5, style.dot + 3, style.dot + 3));
+function drawDots(canvas, points, color, plot, start, end, scale) {
+  if (!points.length) return;
+  const span = end - start || 1;
+  const valueSpan = scale.high - scale.low || 1;
   canvas.setFillColor(color);
-  canvas.fillEllipse(new Rect(point.x - radius, point.y - radius, style.dot, style.dot));
-
-  const labelW = Math.ceil(text.length * style.marker * 0.62) + 4;
-  const labelH = style.marker + 2;
-  let x = horizontal === "left" ? point.x - labelW - 4 : point.x + radius + 3;
-  if (x < plot.x) x = point.x + radius + 3;
-  if (x + labelW > plot.x + plot.width) x = point.x - labelW - 4;
-  if (x < 2) x = 2;
-  let y = vertical === "below" ? point.y + radius + 2 : point.y - labelH - 2;
-  if (y < plot.y) y = point.y + radius + 2;
-  if (y + labelH > plot.y + plot.height) y = point.y - labelH - 2;
-
-  canvas.setFillColor(new Color("#1c1c1e"));
-  canvas.fillRect(new Rect(x - 1, y - 1, labelW + 2, labelH + 2));
-  canvas.setFont(Font.boldSystemFont(style.marker));
-  canvas.setTextColor(color);
-  canvas.setTextAlignedLeft();
-  canvas.drawTextInRect(text, new Rect(x, y, labelW, labelH));
-}
-
-function drawScale(canvas, scale, text, color, rect, style, alignRight) {
-  canvas.setFont(Font.boldSystemFont(style.tick));
-  canvas.setTextColor(color);
-  if (alignRight) canvas.setTextAlignedRight();
-  else canvas.setTextAlignedLeft();
-  canvas.drawTextInRect(text(scale.dataHigh), new Rect(rect.x, rect.y, rect.width, style.tick + 3));
-  canvas.drawTextInRect(text(scale.dataLow), new Rect(rect.x, rect.y + rect.height - style.tick - 2, rect.width, style.tick + 3));
-}
-
-function hourText(hour) {
-  if (hour === 0) return "12a";
-  if (hour === 12) return "12p";
-  if (hour < 12) return String(hour) + "a";
-  return String(hour - 12) + "p";
-}
-
-function hourTicks(start, now) {
-  const ticks = [];
-  const cursor = new Date(start * 1000);
-  cursor.setMinutes(0, 0, 0);
-  if (cursor.getTime() / 1000 <= start) cursor.setHours(cursor.getHours() + 1);
-  while (cursor.getTime() / 1000 < now) {
-    const hour = cursor.getHours();
-    if (hour === 0 || hour === 6 || hour === 12 || hour === 18) {
-      ticks.push({at: cursor.getTime() / 1000, label: hourText(hour)});
-    }
-    cursor.setHours(cursor.getHours() + 1);
+  for (let index = 0; index < points.length; index++) {
+    const row = points[index];
+    const x = plot.x + ((row[0] - start) / span) * plot.width;
+    const clamped = Math.max(scale.low, Math.min(scale.high, row[1]));
+    const y = plot.y + plot.height - ((clamped - scale.low) / valueSpan) * plot.height;
+    canvas.fillEllipse(new Rect(x - 1.5, y - 1.5, 3, 3));
   }
-  return ticks;
 }
 
-function drawTimeAxis(canvas, plot, start, now, style) {
-  const ticks = hourTicks(start, now);
-  const span = now - start || 1;
-  const labelH = style.tick + 2;
-  for (let index = 0; index < ticks.length; index++) {
-    const tick = ticks[index];
-    const x = plot.x + ((tick.at - start) / span) * plot.width;
-    if (x < plot.x + 16 || x > plot.x + plot.width - 16) continue;
-    const mark = new Path();
-    mark.move(new Point(x, plot.y + plot.height));
-    mark.addLine(new Point(x, plot.y + plot.height + 3));
-    canvas.addPath(mark);
-    canvas.setStrokeColor(LABEL_COLOR);
-    canvas.setLineWidth(1);
-    canvas.strokePath();
-    canvas.setFont(Font.systemFont(Math.max(9, style.tick - 1)));
-    canvas.setTextColor(LABEL_COLOR);
+function drawHourAxis(canvas, plot) {
+  const slots = HOUR_LABELS.length - 1;
+  for (let index = 0; index < HOUR_LABELS.length; index++) {
+    const x = plot.x + (index / slots) * plot.width;
+    drawVertical(canvas, x, plot.y, plot.y + plot.height, GRID_COLOR, 1);
+    const labelW = 26;
+    let labelX = x - labelW / 2;
     canvas.setTextAlignedCenter();
-    canvas.drawTextInRect(tick.label, new Rect(x - 16, plot.y + plot.height + 3, 32, labelH));
+    if (index === 0) {
+      labelX = x - 2;
+      canvas.setTextAlignedLeft();
+    } else if (index === HOUR_LABELS.length - 1) {
+      labelX = x - labelW + 2;
+      canvas.setTextAlignedRight();
+    }
+    canvas.setFont(Font.systemFont(9));
+    canvas.setTextColor(LABEL_COLOR);
+    canvas.drawTextInRect(HOUR_LABELS[index], new Rect(labelX, plot.y + plot.height + 2, labelW, 12));
   }
 }
 
-function drawTrend(voltage, watts, style) {
+function drawNow(canvas, plot, start, end, now) {
+  if (now < start || now > end) return;
+  const x = plot.x + ((now - start) / (end - start)) * plot.width;
+  drawVertical(canvas, x, plot.y, plot.y + plot.height, NOW_COLOR, 1.5);
+}
+
+function drawTrend(lines, day, now, style) {
   const width = style.width;
   const height = style.height;
   const canvas = new DrawContext();
   canvas.size = new Size(width, height);
   canvas.opaque = false;
   canvas.respectScreenScale = true;
-  const gutter = style.tick * 4 + 8;
-  const timeAxis = style.tick + 6;
-  const labelH = style.title + 2;
-  const gap = 4;
-  const bandH = Math.floor((height - 2 - labelH * 2 - gap - timeAxis) / 2);
-  const plotW = width - gutter - 10;
-  const voltagePlot = new Rect(gutter, 2 + labelH, plotW, bandH);
-  const wattPlot = new Rect(gutter, voltagePlot.y + bandH + gap + labelH, plotW, bandH);
-  canvas.setFont(Font.boldSystemFont(style.title));
-  canvas.setTextAlignedLeft();
-  canvas.setTextColor(VOLTAGE_COLOR);
-  canvas.drawTextInRect("Voltage", new Rect(4, voltagePlot.y - labelH, 120, labelH));
-  canvas.setTextColor(WATT_COLOR);
-  canvas.drawTextInRect("Watts", new Rect(4, wattPlot.y - labelH, 120, labelH));
+  const gutter = 44;
+  const bottom = 16;
+  const top = 16;
+  const plot = new Rect(gutter, top, width - gutter * 2, height - top - bottom);
+  const voltageScale = {low: VOLTAGE_LOW, high: VOLTAGE_HIGH};
+  const wattHigh = Math.max(lines.wattPeak || 0, WATT_FLOOR);
+  const wattScale = {low: 0, high: wattHigh};
 
-  const voltageScale = extent(voltage);
-  const wattScale = extent(watts);
-  if (voltageScale) {
-    drawAxis(canvas, voltagePlot.x, voltagePlot.y, voltagePlot.y + voltagePlot.height, VOLTAGE_COLOR);
-    drawScale(canvas, voltageScale, formatVoltage, VOLTAGE_COLOR, new Rect(4, voltagePlot.y, gutter - 8, voltagePlot.height), style, false);
+  drawHourAxis(canvas, plot);
+  drawDots(canvas, lines.voltage, VOLTAGE_COLOR, plot, day.start, day.end, voltageScale);
+  drawDots(canvas, lines.watts, WATT_COLOR, plot, day.start, day.end, wattScale);
+  drawNow(canvas, plot, day.start, day.end, now);
+
+  canvas.setFont(Font.boldSystemFont(style.tick - 1));
+  canvas.setTextAlignedRight();
+  canvas.setTextColor(VOLTAGE_COLOR);
+  canvas.drawTextInRect("14.4", new Rect(0, plot.y - 1, gutter - 6, 14));
+  canvas.drawTextInRect("11.0", new Rect(0, plot.y + plot.height - 13, gutter - 6, 14));
+  canvas.setTextAlignedLeft();
+  canvas.setTextColor(WATT_COLOR);
+  canvas.drawTextInRect(formatWatts(wattHigh), new Rect(plot.x + plot.width + 6, plot.y - 1, gutter - 8, 14));
+  canvas.drawTextInRect("0", new Rect(plot.x + plot.width + 6, plot.y + plot.height - 13, gutter - 8, 14));
+
+  const stamp = clockTime(lines.updated);
+  if (stamp) {
+    canvas.setFont(Font.systemFont(9));
+    canvas.setTextColor(LABEL_COLOR);
+    canvas.setTextAlignedRight();
+    canvas.drawTextInRect(stamp, new Rect(width - 52, 1, 48, 12));
   }
-  if (wattScale) {
-    drawAxis(canvas, wattPlot.x, wattPlot.y, wattPlot.y + wattPlot.height, WATT_COLOR);
-    drawScale(canvas, wattScale, formatWatts, WATT_COLOR, new Rect(4, wattPlot.y, gutter - 8, wattPlot.height), style, false);
-  }
-  const now = Date.now() / 1000;
-  const start = now - WINDOW_SECONDS;
-  drawTimeAxis(canvas, wattPlot, start, now, style);
-  drawSeries(canvas, voltage, VOLTAGE_COLOR, voltagePlot, start, now, voltageScale);
-  drawSeries(canvas, watts, WATT_COLOR, wattPlot, start, now, wattScale);
-  const marks = [
-    {points: voltage, scale: voltageScale, color: VOLTAGE_COLOR, text: formatVoltage, plot: voltagePlot},
-    {points: watts, scale: wattScale, color: WATT_COLOR, text: formatWatts, plot: wattPlot},
-  ];
-  for (let seriesIndex = 0; seriesIndex < marks.length; seriesIndex++) {
-    const series = marks[seriesIndex];
-    if (!series.scale) continue;
-    const spots = extremes(series.points);
-    for (let index = 0; index < spots.length; index++) {
-      const spot = spots[index];
-      drawMarker(
-        canvas,
-        pointAt(spot.row, series.plot, start, now, series.scale),
-        series.text(spot.row[1]),
-        series.color,
-        series.plot,
-        style,
-        "right",
-        spot.kind === "low" ? "below" : "above"
-      );
-    }
-  }
-  if (!voltage.length && !watts.length) {
+  if (!lines.voltage.length && !lines.watts.length) {
     canvas.setTextColor(LABEL_COLOR);
     canvas.setTextAlignedCenter();
     canvas.setFont(Font.systemFont(12));
-    canvas.drawTextInRect("No samples yet", new Rect(0, height / 2 - 10, width, 20));
+    canvas.drawTextInRect("No samples yet", new Rect(plot.x, plot.y + plot.height / 2 - 8, plot.width, 16));
   }
   return canvas.getImage();
 }
@@ -343,8 +266,9 @@ try {
     request.timeoutInterval = 10;
     const data = await request.loadJSON();
     const now = Date.now() / 1000;
-    const lines = collect(data, now - WINDOW_SECONDS, now);
-    widget.backgroundImage = drawTrend(lines.voltage, lines.watts, canvasSize(family));
+    const day = solarDay(now);
+    const lines = collect(data, day.start, day.end);
+    widget.backgroundImage = drawTrend(lines, day, now, canvasSize(family));
   }
 } catch (error) {
   showNote("No readings", "Connect Tailscale, then check the Pi's Tailscale address on port 8787.");
