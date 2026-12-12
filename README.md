@@ -15,7 +15,7 @@ Away from the van, the Pi needs internet and the phone needs a path to the Pi. S
 
 The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw.
 
-Apple Home shows these values as lux sensors because that is how the numbers are carried. The tile says lux. The number is volts, watts, kilowatt-hours, or percent.
+Apple Home shows these values as lux sensors because that is how the numbers are carried. The tile says lux. The number is volts, watts, kilowatt-hours, or percent. The Scriptable widgets do not need an Apple Home hub, because they read the Pi directly. Apple Home away from the LAN needs a Home hub, a HomePod or Apple TV. Google Home is not included.
 
 Tips: This is free and open source, and if you use it a few dollars is welcome at https://www.paypal.me/Metaldetected.
 
@@ -233,7 +233,7 @@ The published plugin looks for `/home/jh/.local/share/victron-instant/status.jso
 
 For each device, Homebridge adds one light-level sensor per value that type publishes and that fits a light-level tile. The tile title is your label plus the field: voltage, watts, yield kWh, or charge %. A `solar` device gets three tiles. A `dc-dc` device gets one, for voltage. A `battery-monitor` device gets voltage, watts, and charge. Current stays in the JSON and the widget, because it is signed. While battery-monitor power is negative, the watts tile is left as it was, because a light-level sensor does not go below zero.
 
-Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that means internet on the Pi and a path from the phone to Homebridge. Tailscale is the path this project uses. Starlink is one way to get the internet. Another VPN, or a reachable address, can work. With no path to the Pi, Apple Home cannot refresh these tiles from away.
+Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the LAN, Apple Home needs a Home hub, a HomePod or Apple TV. Google Home is not included. Away from the van, the Pi also needs internet. Tailscale is the path this project uses. Starlink is one way to get the internet. Another VPN, or a reachable address, can work. With no path to the Pi, Apple Home cannot refresh these tiles from away.
 
 ![Apple Home light-level tiles](docs/home-tiles.png)
 
@@ -241,7 +241,7 @@ The plugin removes any temperature service it finds on these accessories. The li
 
 ## iPhone home-screen widget
 
-Scriptable has to be installed by you, from the App Store. `setup.sh` cannot install it.
+Scriptable has to be installed by you, from the App Store. `setup.sh` cannot install it. The Scriptable widgets do not need an Apple Home hub, because they read the Pi directly.
 
 1. Install Tailscale on the iPhone and turn it on. The phone and the Pi have to be on the same tailnet.
 2. In Scriptable, create a script and paste the contents of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js).
