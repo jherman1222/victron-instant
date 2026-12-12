@@ -55,19 +55,37 @@ try {
     const request = new Request(STATUS_URL);
     request.timeoutInterval = 10;
     const data = await request.loadJSON();
-    const plates = data["Dark Energy Plates"] || {};
-    const orion = data["Orion"] || {};
-    const title = widget.addText("Van power");
+    const title = widget.addText("Victron");
     title.font = Font.boldSystemFont(15);
     title.textColor = Color.white();
-    widget.addSpacer(8);
-    addRow(widget, "House", fmt(plates.voltage, " V"));
-    widget.addSpacer(4);
-    addRow(widget, "Solar", fmt(plates.power, " W"));
-    widget.addSpacer(4);
-    addRow(widget, "Yield", fmt(plates.yield_today, " kWh"));
-    widget.addSpacer(4);
-    addRow(widget, "Starter", fmt(orion.voltage, " V"));
+    const names = Object.keys(data);
+    if (!names.length) {
+      widget.addSpacer(6);
+      showNote(widget, "No devices", "The Pi has not published a device yet.");
+    }
+    for (let index = 0; index < names.length; index++) {
+      const name = names[index];
+      const body = data[name];
+      if (!body || typeof body !== "object") continue;
+      widget.addSpacer(6);
+      const heading = widget.addText(name);
+      heading.font = Font.boldSystemFont(13);
+      heading.textColor = Color.white();
+      if (body.type) {
+        const kind = widget.addText(String(body.type));
+        kind.font = Font.systemFont(11);
+        kind.textColor = new Color("#aeaeb2");
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "voltage")) {
+        addRow(widget, "Voltage", fmt(body.voltage, " V"));
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "power")) {
+        addRow(widget, "Power", fmt(body.power, " W"));
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "yield_today")) {
+        addRow(widget, "Yield", fmt(body.yield_today, " kWh"));
+      }
+    }
   }
 } catch (error) {
   showNote(

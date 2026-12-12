@@ -14,8 +14,11 @@ KEYS_PATH = Path("/home/jh/.config/victron-instant/keys")
 STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
 FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
 COMPANY = 0x02E1
-PLATES = "YOUR_BT_ADDRESS"
-ORION = "YOUR_BT_ADDRESS"
+# Each product type has its own Instant Readout layout. These are the only
+# layouts this file decodes:
+#   solar  record 0x01
+#   dc-dc  records 0x04 and 0x0F
+SUPPORTED_TYPES = ("solar", "dc-dc")
 
 
 def log(msg):
@@ -24,14 +27,38 @@ def log(msg):
 
 def load_keys():
     found = {}
+    seen_names = set()
     for line in KEYS_PATH.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        name, addr, keyhex = line.split()
-        found[addr.lower()] = {
-            "name": name.replace("_", " "),
-            "key": bytes.fromhex(keyhex),
+        parts = line.split()
+        if len(parts) != 4:
+            log("keys line needs label, address, key, and type")
+            continue
+        name, addr, keyhex, kind = parts
+        kind = kind.lower()
+        if kind not in SUPPORTED_TYPES:
+            log("unsupported device type %s" % kind)
+            continue
+        display = name.replace("_", " ")
+        addr = addr.lower()
+        if display in seen_names or addr in found:
+            log("duplicate device label or address")
+            continue
+        try:
+            key = bytes.fromhex(keyhex)
+        except ValueError:
+            log("key is not hex")
+            continue
+        if len(key) != 16:
+            log("key must be 16 bytes")
+            continue
+        seen_names.add(display)
+        found[addr] = {
+            "name": display,
+            "key": key,
+            "type": kind,
         }
     return found
 
@@ -85,6 +112,7 @@ def decrypt_payload(key, blob):
 
 
 def parse_solar(plain):
+    """Solar charger record 0x01: voltage, power, and yield today."""
     reader = BitReader(plain)
     state = reader.read_unsigned_int(8)
     reader.read_unsigned_int(8)
@@ -108,7 +136,8 @@ def parse_solar(plain):
     }
 
 
-def parse_orion_voltage(readout, plain):
+def parse_dc_dc_voltage(readout, plain):
+    """DC-DC converter records 0x04 and 0x0F. Any other record returns None."""
     reader = BitReader(plain)
     if readout == 0x04:
         reader.read_unsigned_int(8)
@@ -140,10 +169,10 @@ def decode(key, record, kind):
     if not parsed:
         return None
     readout, plain = parsed
-    if kind == "plates" and readout == 0x01:
+    if kind == "solar" and readout == 0x01:
         return parse_solar(plain)
-    if kind == "orion":
-        return parse_orion_voltage(readout, plain)
+    if kind == "dc-dc":
+        return parse_dc_dc_voltage(readout, plain)
     return None
 
 
@@ -214,12 +243,12 @@ def reports_from_packet(pkt):
     return []
 
 
-def mac_of(raw):
+def mac_of(raw, devices):
     rev = ":".join(f"{b:02x}" for b in raw[::-1])
     fwd = ":".join(f"{b:02x}" for b in raw)
-    if rev in (PLATES, ORION):
+    if rev in devices:
         return rev
-    if fwd in (PLATES, ORION):
+    if fwd in devices:
         return fwd
     return None
 
@@ -252,19 +281,29 @@ class SnoopStream:
         return found
 
 
-def blank_status():
-    return {
-        "Dark Energy Plates": {
+def empty_device(kind):
+    if kind == "solar":
+        return {
+            "type": "solar",
             "voltage": None,
             "power": None,
             "yield_today": None,
             "updated": None,
-        },
-        "Orion": {
+        }
+    if kind == "dc-dc":
+        return {
+            "type": "dc-dc",
             "voltage": None,
             "updated": None,
-        },
-    }
+        }
+    return None
+
+
+def blank_status(devices):
+    status = {}
+    for dev in devices.values():
+        status[dev["name"]] = empty_device(dev["type"])
+    return status
 
 
 def write_status(status):
@@ -288,10 +327,10 @@ def stop_scan():
 
 def main():
     devices = load_keys()
-    if PLATES not in devices or ORION not in devices:
-        log("reader missing a device entry")
+    if not devices:
+        log("reader has no supported devices")
         return 1
-    status = blank_status()
+    status = blank_status(devices)
     write_status(status)
     stop_scan()
     FIFO_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -336,11 +375,11 @@ def main():
             if not chunk:
                 break
             for addr, ad in stream.feed(chunk):
-                mac = mac_of(addr)
+                mac = mac_of(addr, devices)
                 if mac is None:
                     continue
                 dev = devices[mac]
-                kind = "plates" if mac == PLATES else "orion"
+                kind = dev["type"]
                 for record in victron_payloads(ad):
                     fields = decode(dev["key"], record, kind)
                     if not fields:
@@ -354,13 +393,11 @@ def main():
                     if changed:
                         status[name]["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
                         write_status(status)
-                        if kind == "plates":
-                            log(
-                                "plates voltage=%s power=%s yield_today=%s"
-                                % (fields["voltage"], fields["power"], fields["yield_today"])
-                            )
-                        else:
-                            log("orion voltage=%s" % fields["voltage"])
+                        log("%s type=%s %s" % (
+                            name,
+                            kind,
+                            " ".join("%s=%s" % item for item in fields.items()),
+                        ))
     finally:
         for proc in (lescan, btmon):
             if proc.poll() is None:

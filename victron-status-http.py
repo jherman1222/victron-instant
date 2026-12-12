@@ -12,24 +12,24 @@ from pathlib import Path
 
 PORT = 8787
 STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
+PUBLISHED_TYPES = {"solar", "dc-dc"}
+PUBLISHED_FIELDS = ("voltage", "power", "yield_today", "updated")
 
 
 def public_status():
     raw = json.loads(STATUS_PATH.read_text())
-    plates = raw.get("Dark Energy Plates") or {}
-    orion = raw.get("Orion") or {}
-    return {
-        "Dark Energy Plates": {
-            "voltage": plates.get("voltage"),
-            "power": plates.get("power"),
-            "yield_today": plates.get("yield_today"),
-            "updated": plates.get("updated"),
-        },
-        "Orion": {
-            "voltage": orion.get("voltage"),
-            "updated": orion.get("updated"),
-        },
-    }
+    if not isinstance(raw, dict):
+        raise TypeError("status is not an object")
+    published = {}
+    for name, body in raw.items():
+        if not isinstance(body, dict) or body.get("type") not in PUBLISHED_TYPES:
+            continue
+        item = {"type": body["type"]}
+        for field in PUBLISHED_FIELDS:
+            if field in body:
+                item[field] = body[field]
+        published[name] = item
+    return published
 
 
 class Handler(BaseHTTPRequestHandler):

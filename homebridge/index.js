@@ -2,12 +2,11 @@ const PLUGIN = "homebridge-victron-instant";
 const PLATFORM = "VictronInstant";
 const STATUS = "/home/jh/.local/share/victron-instant/status.json";
 
-const TILES = [
-  { id: "house-batt-voltage", name: "House Batt voltage", device: "Dark Energy Plates", field: "voltage" },
-  { id: "solar-power", name: "Solar Power watts", device: "Dark Energy Plates", field: "power" },
-  { id: "solar-yield", name: "Solar Yield kWh", device: "Dark Energy Plates", field: "yield_today" },
-  { id: "starter-voltage", name: "Starter Battery voltage", device: "Orion", field: "voltage" },
-];
+const FIELD_LABELS = {
+  voltage: "voltage",
+  power: "watts",
+  yield_today: "yield kWh",
+};
 
 const LIGHT_PROPS = {
   minValue: 0,
@@ -32,9 +31,28 @@ class VictronPlatform {
     this.cached.push(accessory);
   }
 
+  tilesFrom(status) {
+    const tiles = [];
+    if (!status || typeof status !== "object") return tiles;
+    for (const device of Object.keys(status).sort()) {
+      const body = status[device];
+      if (!body || typeof body !== "object") continue;
+      for (const field of Object.keys(FIELD_LABELS)) {
+        if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
+        tiles.push({
+          id: device + ":" + field,
+          name: device + " " + FIELD_LABELS[field],
+          device,
+          field,
+        });
+      }
+    }
+    return tiles;
+  }
+
   ensure() {
     const { Service, Characteristic, uuid, Categories } = this.api.hap;
-    const wanted = TILES.map((tile) => ({
+    const wanted = this.tilesFrom(this.readStatus()).map((tile) => ({
       tile,
       id: uuid.generate("victron-instant:lux:" + tile.id),
     }));
@@ -74,8 +92,10 @@ class VictronPlatform {
       }
     }
 
-    const remaining = this.cached.filter((accessory) => accessory.getService(Service.TemperatureSensor));
-    this.log.info("Victron temperature services remaining: %s", remaining.length);
+    if (remove.length) {
+      const remaining = this.cached.filter((accessory) => accessory.getService(Service.TemperatureSensor));
+      this.log.info("Victron temperature services remaining: %s", remaining.length);
+    }
   }
 
   readStatus() {
@@ -89,9 +109,10 @@ class VictronPlatform {
   refresh() {
     const status = this.readStatus();
     if (!status) return;
+    this.ensure();
     const { Service, Characteristic, uuid } = this.api.hap;
     let changed = false;
-    for (const tile of TILES) {
+    for (const tile of this.tilesFrom(status)) {
       const id = uuid.generate("victron-instant:lux:" + tile.id);
       const accessory = this.cached.find((item) => item.UUID === id);
       const device = status[tile.device];

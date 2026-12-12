@@ -4,23 +4,34 @@ A Raspberry Pi in a van, RV, or solar site listens for Victron Instant Readout o
 
 The Pi stays online through Starlink. Tailscale uses that connection, so nothing has to be port-forwarded on the router. From the Pi's Tailscale address, the same readings show up in Apple Home within a few seconds, and on an iPhone home-screen widget.
 
-Apple Home gets the numbers from a small Homebridge plugin on the Pi. The plugin publishes four light-level sensors: house voltage, solar watts, yield today, and starter voltage. They are light-level sensors so Apple Home does not treat them as temperature or fold them into Climate. Climate stays the HomePod. Home still labels each tile as ambient light. The number on the tile is volts, watts, or kilowatt-hours.
+Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a light-level sensor. They are light-level sensors so Apple Home does not treat them as temperature or fold them into Climate. Climate stays the HomePod. Home still labels each tile as ambient light. The number on the tile is volts, watts, or kilowatt-hours, depending on the field.
 
 The iPhone widget is a Scriptable script. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` into Scriptable yourself and set the URL to `http://<tailscale-ip>:8787/status.json`, with Tailscale turned on.
 
-`setup.sh` asks for each device's Bluetooth address and encryption key. It stores them in your home directory on the Pi. This repository does not contain real IP addresses, Bluetooth addresses, encryption keys, or passwords.
+`setup.sh` asks how many devices to add, then for each one asks for a name you choose, the Bluetooth address, the encryption key, and a device type from the list below. It stores them in your home directory on the Pi. This repository does not contain real IP addresses, Bluetooth addresses, encryption keys, or passwords.
+
+## Device types
+
+Each Victron product type has its own Instant Readout record layout. The name you type at setup is only a label. It is what the JSON, Apple Home, and the widget call that device. Decoding does not use the name. It uses the device type, because the layout is fixed for that type. You can add one device or many. Two devices of the same type are fine: each has its own Bluetooth address and its own key, and they share that type's layout.
+
+This repository decodes only the types in this table. There is no generic decoder for the whole Victron line.
+
+| Type you enter | Records this code decodes | Values |
+| --- | --- | --- |
+| `solar` | `0x01`, solar charger | voltage in volts, power in watts, yield today in kWh |
+| `dc-dc` | `0x04` and `0x0F`, DC-DC converter | voltage in volts |
+
+Anything else is ignored, even when the key decrypts. A SmartShunt uses the battery-monitor record, and that layout is not in the table. Adding a SmartShunt, or any other missing product, is a pull request that includes that record's layout. Choosing a new name in setup does not add a layout.
 
 ## What you need
 
 - A Raspberry Pi with Bluetooth, close enough to the Victron gear to hear the advertisements. A few metres through cabinets is the usual range.
 - Raspberry Pi OS, or another Debian-based system that provides Python 3 and BlueZ's `hcitool` and `btmon` at `/usr/bin/hcitool` and `/usr/bin/btmon`.
-- Two Victron devices that broadcast Instant Readout. This reader knows these two:
-  - **Dark Energy Plates**, the solar charger. It supplies house battery voltage, solar power in watts, and today's yield in kWh.
-  - **Orion**, the DC-DC converter. It supplies starter-battery voltage.
+- One or more Victron devices that broadcast a record type from the table above.
 - The VictronConnect app, so you can turn Instant Readout on and copy each device's Bluetooth address and advertisement key.
 - Tailscale on the Pi and on the iPhone, both on the same tailnet.
 - Internet on the Pi, such as Starlink, so Tailscale can reach it when you are away.
-- Homebridge on the Pi, if you want the four tiles in Apple Home. The plugin does not install Homebridge for you.
+- Homebridge on the Pi, if you want the readings in Apple Home. The plugin does not install Homebridge for you.
 - Scriptable, installed from the App Store on the iPhone. No script in this repo can install it.
 
 ## Install on the Pi
@@ -52,23 +63,25 @@ cd victron-instant
 ./setup.sh
 ```
 
-The script asks for each device, one at a time:
+The script first asks how many Victron devices to add. Then, for each one, it asks:
 
-1. Bluetooth address
-2. Encryption key
+1. A name you choose. This is only a label.
+2. Bluetooth address.
+3. Encryption key from VictronConnect. The key is hidden while you type. An all-zero key is rejected.
+4. Device type, `solar` or `dc-dc`.
 
-The two prompts are **Dark Energy Plates (solar / house battery)** and **Orion (starter battery)**. The key is hidden while you type. An all-zero key is rejected. The two addresses have to be different. It then shows the addresses and asks you to confirm. It does not print the keys.
+In VictronConnect, open the device, tap the gear, open the three-dot menu, and choose **Product info**. Turn on **Instant readout via Bluetooth**. Tap **Show** next to **Instant readout details**. Copy the Bluetooth address and the advertisement key. The key is 32 hexadecimal characters.
 
-In VictronConnect, open the device, tap the gear, open the three-dot menu, and choose **Product info**. Turn on **Instant readout via Bluetooth**. Tap **Show** next to **Instant readout details**. Copy the Bluetooth address and the advertisement key. The key is 32 hexadecimal characters. Repeat that for the other device.
+It then shows each label, type, and address, and asks you to confirm. It does not print the keys. Two devices cannot share a name or a Bluetooth address.
 
 The keys file is `~/.config/victron-instant/keys`, mode `600`. Its shape is:
 
 ```text
-Dark_Energy_Plates <bluetooth-address> <32 hex characters>
-Orion <bluetooth-address> <32 hex characters>
+<your_label> <bluetooth-address> <32 hex characters> solar
+<your_label> <bluetooth-address> <32 hex characters> dc-dc
 ```
 
-Those angle brackets are placeholders. Running setup from this checkout does not write the addresses or keys back into the git files. The copies in git keep the text `YOUR_BT_ADDRESS`. Setup copies the programs to `~/.local/bin/` and fills in the addresses only in that installed copy. It also rewrites the `/home/jh` paths in the installed copies to the home directory of the user who ran it. Run setup again if you need to replace the keys. It asks before it overwrites the file.
+Spaces in the label are stored as underscores. The angle brackets are placeholders. Running setup does not write addresses or keys into the git checkout. Setup copies the programs to `~/.local/bin/` and rewrites the `/home/jh` paths in those installed copies to the home directory of the user who ran it. Run setup again to replace the keys. It asks before it overwrites the file.
 
 Setup does not edit `scriptable/VictronStatus.js` and does not install Scriptable.
 
@@ -120,24 +133,26 @@ On the Pi:
 curl -sS http://127.0.0.1:8787/status.json
 ```
 
-Until the first good advertisement, the values are `null`. After that, a response looks like this, with real numbers in place of the nulls:
+Until the first good advertisement, the values are `null`. The object names are the labels you chose. A solar device and a DC-DC device look like this:
 
 ```json
 {
-  "Dark Energy Plates": {
+  "<your label>": {
+    "type": "solar",
     "voltage": null,
     "power": null,
     "yield_today": null,
     "updated": null
   },
-  "Orion": {
+  "<your other label>": {
+    "type": "dc-dc",
     "voltage": null,
     "updated": null
   }
 }
 ```
 
-`voltage` is volts. `power` is watts. `yield_today` is kilowatt-hours today. `updated` is the Pi's local time when that device's values last changed.
+`voltage` is volts. `power` is watts. `yield_today` is kilowatt-hours today. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
 
 From another device on the van LAN, open `http://<the-pi-on-the-van-lan>:8787/status.json`. From the phone, turn Tailscale on and open `http://<tailscale-ip>:8787/status.json`. Both hit the same server.
 
@@ -145,7 +160,7 @@ From another device on the van LAN, open `http://<the-pi-on-the-van-lan>:8787/st
 
 Homebridge has to already be running on the Pi. If `~/.homebridge` exists when you run `setup.sh`, the script copies the plugin to `~/.homebridge/node_modules/homebridge-victron-instant/` and points it at this user's status file. If that folder does not exist yet, install Homebridge, then run `setup.sh` again, or copy `homebridge/package.json` and `homebridge/index.js` into `~/.homebridge/node_modules/homebridge-victron-instant/` yourself.
 
-Add this platform to the Homebridge config and restart Homebridge:
+Add this platform to the Homebridge config and restart Homebridge after the reader has written the status file:
 
 ```json
 {
@@ -155,14 +170,7 @@ Add this platform to the Homebridge config and restart Homebridge:
 
 The published plugin looks for `/home/jh/.local/share/victron-instant/status.json`. The copy setup installs uses the home directory of the user who ran it. Set `statusFile` on the platform only if the JSON lives somewhere else.
 
-The four tiles are:
-
-| Tile in Apple Home | Reading |
-| --- | --- |
-| House Batt voltage | House battery voltage, from Dark Energy Plates |
-| Solar Power watts | Solar power |
-| Solar Yield kWh | Yield today |
-| Starter Battery voltage | Starter voltage, from Orion |
+For each device, Homebridge adds one light-level sensor per value that type publishes. The tile title is your label plus the field: voltage, watts, or yield kWh. A `solar` device gets three tiles. A `dc-dc` device gets one, for voltage.
 
 Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that path is Tailscale over Starlink: the phone reaches Homebridge on the Pi.
 
@@ -176,21 +184,27 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 2. In Scriptable, create a script and paste the contents of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js).
 3. Replace `YOUR_PI_TAILSCALE_ADDRESS` so the URL is `http://<tailscale-ip>:8787/status.json`. `<tailscale-ip>` is the address `tailscale ip -4` printed on the Pi, or the Pi's MagicDNS name. Do not commit that address.
 4. Run the script once in Scriptable. It previews a medium widget.
-5. Add a Scriptable widget to the iPhone home screen and choose this script. A medium widget fits house voltage, solar watts, yield today, and starter voltage.
+5. Add a Scriptable widget to the iPhone home screen and choose this script. The widget lists each label and the values for that device type.
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
 The file in this repository keeps the placeholder. Setup does not fill in the Pi's address.
 
+## Someone else's devices
+
+A person, or a coding agent pointed at this repository, can run `setup.sh` on a Pi for devices they do not own. That writes the keys only on that Pi. It does not add the agent, or that person, as a contributor to this project.
+
+Improvements belong in a pull request. The one this code is missing most often is support for another device type. Open that pull request with the Instant Readout layout for the new record. A SmartShunt is that kind of change: the battery-monitor record is not decoded today, and a label in the keys file will not make it appear.
+
 ## What is in this repository
 
 | Path | Role |
 | --- | --- |
-| `victron-instant.py` | Passive scan, decrypt, write JSON |
+| `victron-instant.py` | Passive scan, decrypt with the layout for `solar` or `dc-dc`, write JSON |
 | `victron-status-http.py` | JSON on port 8787, every interface |
-| `homebridge/` | Homebridge platform `VictronInstant` |
+| `homebridge/` | Homebridge platform `VictronInstant`. One light-level sensor per published value |
 | `systemd/` | User service units. Setup rewrites the `/home/jh` paths when it installs them |
-| `setup.sh` | Asks for each device's Bluetooth address and encryption key, then installs under your home directory |
+| `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each |
 | `scriptable/VictronStatus.js` | Scriptable widget. You paste it into the iPhone and set the Tailscale URL |
 
 This is not a Victron product. Instant Readout is Victron's broadcast for other readers. The advertisement key decrypts that device's broadcasts. It does not let you change settings.

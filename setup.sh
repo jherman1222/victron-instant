@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Ask for each Victron device's Bluetooth address and encryption key,
-# then install the reader, the status server, and the user services.
+# Ask how many Victron devices to add. For each one, ask for a label, the
+# Bluetooth address, the VictronConnect encryption key, and a device type
+# this reader can decode. The label is only a name. The type selects the
+# Instant Readout layout.
 # Keys and addresses are written under $HOME only, never into this checkout.
+# Running this for someone else's devices does not make anyone a contributor.
 
 set -euo pipefail
 
@@ -12,13 +15,14 @@ CONFIG_DIR="${HOME_DIR}/.config/victron-instant"
 UNIT_DIR="${HOME_DIR}/.config/systemd/user"
 KEYS_FILE="${CONFIG_DIR}/keys"
 
-declare -A DEVICE_LABELS=(
-  [Dark_Energy_Plates]="Dark Energy Plates (solar / house battery)"
-  [Orion]="Orion (starter battery)"
-)
-DEVICE_ORDER=(Dark_Energy_Plates Orion)
-declare -A DEVICE_MACS=()
-declare -A DEVICE_KEYS=()
+# Keep this list identical to SUPPORTED_TYPES in victron-instant.py.
+SUPPORTED_TYPES=(solar dc-dc)
+
+LABELS=()
+MACS=()
+KEYS=()
+TYPES=()
+DISPLAY=()
 
 die() {
   echo "$1" >&2
@@ -78,27 +82,22 @@ is_key() {
   [[ "$1" =~ ^[0-9a-f]{32}$ ]]
 }
 
-prompt_device() {
-  local label="$1"
-  local mac="" key="" norm_mac="" norm_key=""
-  while true; do
-    read -r -p "${label} Bluetooth address: " mac
-    norm_mac="$(normalize_mac "$mac")"
-    if is_mac "$norm_mac"; then
-      break
-    fi
-    echo "Enter six hex bytes, for example aa:bb:cc:dd:ee:ff." >&2
+in_list() {
+  local needle="$1"
+  shift
+  local item
+  for item in "$@"; do
+    [[ "$item" == "$needle" ]] && return 0
   done
-  while true; do
-    read -r -s -p "${label} encryption key from VictronConnect: " key
-    echo >&2
-    norm_key="$(normalize_key "$key")"
-    if is_key "$norm_key" && [[ ! "$norm_key" =~ ^0+$ ]]; then
-      break
-    fi
-    echo "Enter the 32 hex characters from Instant readout details. The key is not shown as you type." >&2
-  done
-  printf '%s %s\n' "$norm_mac" "$norm_key"
+  return 1
+}
+
+trim() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  raw="${raw//$'\r'/}"
+  printf '%s' "$raw"
 }
 
 require_tools() {
@@ -124,31 +123,105 @@ require_tools() {
 
 require_template() {
   local reader="${ROOT}/victron-instant.py"
-  grep -q 'PLATES = "YOUR_BT_ADDRESS"' "$reader" || die "victron-instant.py is missing the PLATES placeholder. Keep real addresses out of the checkout and run setup from a clean copy."
-  grep -q 'ORION = "YOUR_BT_ADDRESS"' "$reader" || die "victron-instant.py is missing the ORION placeholder. Keep real addresses out of the checkout and run setup from a clean copy."
+  grep -q 'SUPPORTED_TYPES = ("solar", "dc-dc")' "$reader" \
+    || die "victron-instant.py does not list the solar and dc-dc layouts this setup expects."
 }
 
-collect_devices() {
-  local name label mac key
+prompt_count() {
+  local count=""
   while true; do
-    for name in "${DEVICE_ORDER[@]}"; do
-      label="${DEVICE_LABELS[$name]}"
-      read -r mac key < <(prompt_device "$label")
-      DEVICE_MACS["$name"]="$mac"
-      DEVICE_KEYS["$name"]="$key"
-    done
-    if [[ "${DEVICE_MACS[Dark_Energy_Plates]}" == "${DEVICE_MACS[Orion]}" ]]; then
-      echo "Those Bluetooth addresses match. Enter each device again." >&2
+    read -r -p "How many Victron devices? " count
+    if [[ "$count" =~ ^[1-9][0-9]*$ ]] && (( count >= 1 && count <= 32 )); then
+      printf '%s' "$count"
+      return 0
+    fi
+    echo "Enter a number from 1 to 32." >&2
+  done
+}
+
+prompt_one() {
+  local index="$1"
+  local total="$2"
+  local display="" token="" mac="" key="" kind=""
+  local norm_mac="" norm_key=""
+  echo >&2
+  echo "Device ${index} of ${total}." >&2
+  echo "The name is only a label. Decoding uses the device type, because each product type has its own Instant Readout layout." >&2
+  while true; do
+    read -r -p "Name: " display
+    display="$(trim "$display")"
+    token="${display// /_}"
+    if [[ ! "$token" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$ ]]; then
+      echo "Use letters, numbers, spaces, or hyphens." >&2
+      continue
+    fi
+    if ((${#LABELS[@]})) && in_list "$token" "${LABELS[@]}"; then
+      echo "That name is already used. Pick another label." >&2
       continue
     fi
     break
   done
+  while true; do
+    read -r -p "Bluetooth address: " mac
+    norm_mac="$(normalize_mac "$mac")"
+    if ! is_mac "$norm_mac"; then
+      echo "Enter six hexadecimal bytes separated by colons." >&2
+      continue
+    fi
+    if ((${#MACS[@]})) && in_list "$norm_mac" "${MACS[@]}"; then
+      echo "That Bluetooth address is already used." >&2
+      continue
+    fi
+    break
+  done
+  while true; do
+    read -r -s -p "Encryption key from VictronConnect: " key
+    echo >&2
+    norm_key="$(normalize_key "$key")"
+    if is_key "$norm_key" && [[ ! "$norm_key" =~ ^0+$ ]]; then
+      break
+    fi
+    echo "Enter the 32 hex characters from Instant readout details. The key is not shown as you type." >&2
+  done
+  echo "Device type must be one of: ${SUPPORTED_TYPES[*]}" >&2
+  echo "  solar  record 0x01, solar charger: voltage, power, yield today" >&2
+  echo "  dc-dc  records 0x04 and 0x0F, DC-DC converter: voltage" >&2
+  echo "Any other product type, such as a SmartShunt, is not decoded." >&2
+  while true; do
+    read -r -p "Device type: " kind
+    kind="$(trim "$kind")"
+    kind="${kind,,}"
+    if in_list "$kind" "${SUPPORTED_TYPES[@]}"; then
+      break
+    fi
+    echo "Choose solar or dc-dc. Another type needs a pull request that adds its record layout." >&2
+  done
+  LABELS+=("$token")
+  MACS+=("$norm_mac")
+  KEYS+=("$norm_key")
+  TYPES+=("$kind")
+  DISPLAY+=("$display")
+}
+
+collect_devices() {
+  local count index
+  LABELS=()
+  MACS=()
+  KEYS=()
+  TYPES=()
+  DISPLAY=()
+  count="$(prompt_count)"
+  for ((index = 1; index <= count; index++)); do
+    prompt_one "$index" "$count"
+  done
 }
 
 confirm_install() {
-  echo "Addresses that will be installed (keys stay hidden):"
-  echo "  Dark Energy Plates  ${DEVICE_MACS[Dark_Energy_Plates]}"
-  echo "  Orion               ${DEVICE_MACS[Orion]}"
+  local index
+  echo "Devices that will be installed (keys stay hidden):"
+  for index in "${!DISPLAY[@]}"; do
+    echo "  ${DISPLAY[$index]}  ${TYPES[$index]}  ${MACS[$index]}"
+  done
   if [[ -f "$KEYS_FILE" ]]; then
     echo "This replaces ${KEYS_FILE}."
   fi
@@ -161,14 +234,17 @@ confirm_install() {
 }
 
 write_keys() {
+  local index
   refuse_inside_repo "$KEYS_FILE"
   mkdir -p "$CONFIG_DIR"
   chmod 700 "$CONFIG_DIR"
   (
     umask 077
     {
-      printf '%s %s %s\n' "Dark_Energy_Plates" "${DEVICE_MACS[Dark_Energy_Plates]}" "${DEVICE_KEYS[Dark_Energy_Plates]}"
-      printf '%s %s %s\n' "Orion" "${DEVICE_MACS[Orion]}" "${DEVICE_KEYS[Orion]}"
+      echo "# label address key type"
+      for index in "${!LABELS[@]}"; do
+        printf '%s %s %s %s\n' "${LABELS[$index]}" "${MACS[$index]}" "${KEYS[$index]}" "${TYPES[$index]}"
+      done
     } > "$KEYS_FILE"
   )
   chmod 600 "$KEYS_FILE"
@@ -185,12 +261,11 @@ rewrite_installed_files() {
   refuse_inside_repo "$server_unit"
   mkdir -p "$BIN_DIR" "$UNIT_DIR"
 
-  /usr/bin/python3 - "$ROOT" "$HOME_DIR" "$reader_dest" "$server_dest" "$reader_unit" "$server_unit" \
-    "${DEVICE_MACS[Dark_Energy_Plates]}" "${DEVICE_MACS[Orion]}" <<'PY'
+  /usr/bin/python3 - "$ROOT" "$HOME_DIR" "$reader_dest" "$server_dest" "$reader_unit" "$server_unit" <<'PY'
 import pathlib
 import sys
 
-root, home, reader_dest, server_dest, reader_unit, server_unit, plates, orion = sys.argv[1:]
+root, home, reader_dest, server_dest, reader_unit, server_unit = sys.argv[1:]
 root = pathlib.Path(root)
 
 def install_text(dest, text):
@@ -203,17 +278,7 @@ def install_text(dest, text):
     path.write_text(rewritten)
     return path
 
-reader = (root / "victron-instant.py").read_text()
-plates_line = 'PLATES = "YOUR_BT_ADDRESS"'
-orion_line = 'ORION = "YOUR_BT_ADDRESS"'
-if reader.count(plates_line) != 1 or reader.count(orion_line) != 1:
-    raise SystemExit("reader template does not have the two address placeholders")
-reader = reader.replace(plates_line, 'PLATES = "%s"' % plates, 1)
-reader = reader.replace(orion_line, 'ORION = "%s"' % orion, 1)
-if "YOUR_BT_ADDRESS" in reader:
-    raise SystemExit("installed reader still has an address placeholder")
-install_text(reader_dest, reader).chmod(0o755)
-
+install_text(reader_dest, (root / "victron-instant.py").read_text()).chmod(0o755)
 install_text(server_dest, (root / "victron-status-http.py").read_text()).chmod(0o755)
 
 for name in ("victron-instant.service", "victron-status-http.service"):
@@ -248,13 +313,12 @@ PY
   chmod 644 "${dest}/package.json"
   echo "Installed the Homebridge plugin at ${dest}."
   echo "Add {\"platform\": \"VictronInstant\"} to the Homebridge platforms list, then restart Homebridge."
-  echo "The accessories are light-level sensors so Apple Home Climate stays the HomePod."
+  echo "Each decoded value is a light-level sensor, so Apple Home Climate stays the HomePod."
 }
 
 assert_checkout_clean() {
-  local key name file
-  for name in "${DEVICE_ORDER[@]}"; do
-    key="${DEVICE_KEYS[$name]}"
+  local key file
+  for key in "${KEYS[@]}"; do
     while IFS= read -r -d '' file; do
       if [[ "$(cat "$file")" == *"$key"* ]]; then
         die "The encryption key was written inside the git checkout (${file}). Remove it before you commit."
@@ -295,7 +359,7 @@ print_widget_hint() {
   echo
   echo "Widget script: ${ROOT}/scriptable/VictronStatus.js"
   echo "In Scriptable, replace YOUR_PI_TAILSCALE_ADDRESS. The phone has to be connected to Tailscale."
-  echo "URL shape: http://YOUR_PI_TAILSCALE_ADDRESS:8787/status.json"
+  echo "URL shape: http://<tailscale-ip>:8787/status.json"
   if command -v tailscale >/dev/null 2>&1; then
     ts_addr="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
     if [[ -n "$ts_addr" ]]; then
@@ -311,8 +375,10 @@ print_widget_hint() {
 main() {
   require_tools
   require_template
-  echo "Victron Instant setup. Each device needs the Bluetooth address and the Instant Readout key from VictronConnect."
-  echo "In the app: device, gear, three dots, Product info, Instant readout on, Show next to Instant readout details."
+  echo "Victron Instant setup."
+  echo "You can add one device or many. Each one needs a name you choose, its Bluetooth address, its encryption key, and a device type from the supported list."
+  echo "In VictronConnect: device, gear, three dots, Product info, Instant readout on, Show next to Instant readout details."
+  echo "The name is only a label. The device type selects the record layout."
   echo
   collect_devices
   confirm_install
