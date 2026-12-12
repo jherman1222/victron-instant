@@ -1,12 +1,33 @@
 # Victron Instant
 
+## TLDR
+
+A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. Victron has no iOS home-screen widget. VRM, Victron's remote portal, expects a VE.Direct cable or a GX device into Victron's cloud. This project uses the advertisement the gear already broadcasts, and Scriptable draws the widgets.
+
+```mermaid
+flowchart TD
+  ble["Victron BLE advertisement"] --> pi["Pi decrypts Instant Readout"]
+  pi --> home["Homebridge exposes it to Apple Home"]
+  pi --> widgets["HTTP JSON status, read by Scriptable widgets"]
+```
+
+Away from the van, the Pi needs internet and the phone needs a path to the Pi. Starlink is one way to get that internet, not a requirement. Tailscale is what this project uses. Another VPN, or a reachable address, can work. It cannot be viewed remotely with no path to the Pi. On the van LAN, the phone can open the Pi directly.
+
+The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw.
+
+Apple Home shows these values as lux sensors because that is how the numbers are carried. The tile says lux. The number is volts, watts, kilowatt-hours, or percent.
+
+![Status widget](docs/status-widget.png)
+
+![Trend widget](docs/trend-widget.png)
+
+Contributions are welcome. Improve the UI or the features, open a pull request, fork the repo, and star it.
+
 A Raspberry Pi in a van, RV, or solar site listens for Victron Instant Readout over Bluetooth. Victron gear broadcasts Instant Readout advertisements (Bluetooth company id `0x02E1`). The Pi hears those advertisements, decrypts them with a key from the VictronConnect app, and writes the numbers to a JSON file. It never opens a Bluetooth connection and it never changes charger settings.
 
-The Pi stays online through Starlink. Tailscale uses that connection, so nothing has to be port-forwarded on the router. From the Pi's Tailscale address, the same readings show up in Apple Home within a few seconds, and on an iPhone home-screen widget.
+Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a lux sensor, a light-level tile, because that is how the numbers are carried. A lux tile stays out of Climate. Climate stays the HomePod. The number on the tile is volts, watts, kilowatt-hours, or percent, depending on the field.
 
-Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a light-level sensor. They are light-level sensors so Apple Home does not treat them as temperature or fold them into Climate. Climate stays the HomePod. Home still labels each tile as ambient light. The number on the tile is volts, watts, kilowatt-hours, or percent, depending on the field.
-
-Two Scriptable scripts draw the iPhone widgets. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` and `scriptable/VictronTrend.js` into Scriptable yourself. The first time you run either script in the Scriptable app, it asks for the Pi's Tailscale name or address and saves that host on the phone. Later runs use the saved host, and replacing the script does not clear it. The phone needs Tailscale turned on.
+Two Scriptable scripts draw the iPhone widgets. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` and `scriptable/VictronTrend.js` into Scriptable yourself. The first time you run either script in the Scriptable app, it asks for the Pi's address and saves that host on the phone. Later runs use the saved host, and replacing the script does not clear it. This project uses a Tailscale name or address. Another VPN, or any host the phone can reach, works the same way.
 
 `setup.sh` asks how many devices to add, then for each one asks for a name you choose, the Bluetooth address, the encryption key, and a device type from the list below. It stores them in your home directory on the Pi. This repository does not contain real IP addresses, Bluetooth addresses, encryption keys, or passwords.
 
@@ -22,6 +43,8 @@ This repository decodes only the types in this table. There is no generic decode
 | `dc-dc` | `0x04` and `0x0F`, DC-DC converter | voltage in volts |
 | `battery-monitor` | `0x02`, battery monitor | voltage in volts, current in amps, power in watts, state of charge in percent |
 
+The DC-DC voltage is for watching a starter battery through long periods of not starting, or an unexpected draw. The bar on the status widget uses a lead-acid starter scale for that reading.
+
 `battery-monitor` is the Instant Readout layout used by a SmartShunt and by a BMV. The record carries voltage, current, and state of charge. It does not carry power. Power in the JSON is voltage times current. Positive current means the battery is charging, and negative current means it is discharging. Time to go, alarm, the auxiliary input, and consumed amp-hours are in the same record and are not published.
 
 Anything else is ignored, even when the key decrypts. An inverter, a SmartLithium battery, or another missing product is a pull request that includes that record's layout. Choosing a new name in setup does not add a layout.
@@ -32,8 +55,8 @@ Anything else is ignored, even when the key decrypts. An inverter, a SmartLithiu
 - Raspberry Pi OS, or another Debian-based system that provides Python 3 and BlueZ's `hcitool` and `btmon` at `/usr/bin/hcitool` and `/usr/bin/btmon`.
 - One or more Victron devices that broadcast a record type from the table above.
 - The VictronConnect app, so you can turn Instant Readout on and copy each device's Bluetooth address and advertisement key.
-- Tailscale on the Pi and on the iPhone, both on the same tailnet.
-- Internet on the Pi, such as Starlink, so Tailscale can reach it when you are away.
+- A path from the phone to the Pi when you are away. This project uses Tailscale, on the Pi and on the iPhone, on the same tailnet. Another VPN, or a reachable address, can work. With no path to the Pi, remote viewing does not work.
+- Internet on the Pi for viewing away from the van. Starlink is one way to get that internet. Any link that lets the phone reach the Pi is enough. On the van LAN, the phone can open the Pi with no internet.
 - Homebridge on the Pi, if you want the readings in Apple Home. The plugin does not install Homebridge for you.
 - Scriptable, installed from the App Store on the iPhone. No script in this repo can install it.
 
@@ -56,7 +79,7 @@ Install Tailscale on the Pi, sign it into your tailnet, and leave it connected. 
 tailscale ip -4
 ```
 
-That address is the `<tailscale-ip>` later in this guide. It often starts with `100.`. You can use the Pi's MagicDNS name instead of the numeric address. Either way, keep it out of git. Starlink, or whatever link the Pi uses, is enough. Do not forward a port.
+That address is the `<tailscale-ip>` later in this guide. It often starts with `100.`. You can use the Pi's MagicDNS name instead of the numeric address. Either way, keep it out of git. The Pi needs internet when you want to look from away. Starlink is one way to get it. Tailscale is the path these steps install. Another VPN, or a reachable address, can stand in, and you would type that host into the widget instead. With no path to the Pi, the readings cannot be viewed remotely. Do not forward a port for the Tailscale setup.
 
 ### 3. Run setup
 
@@ -208,7 +231,7 @@ The published plugin looks for `/home/jh/.local/share/victron-instant/status.jso
 
 For each device, Homebridge adds one light-level sensor per value that type publishes and that fits a light-level tile. The tile title is your label plus the field: voltage, watts, yield kWh, or charge %. A `solar` device gets three tiles. A `dc-dc` device gets one, for voltage. A `battery-monitor` device gets voltage, watts, and charge. Current stays in the JSON and the widget, because it is signed. While battery-monitor power is negative, the watts tile is left as it was, because a light-level sensor does not go below zero.
 
-Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that path is Tailscale over Starlink: the phone reaches Homebridge on the Pi.
+Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that means internet on the Pi and a path from the phone to Homebridge. Tailscale is the path this project uses. Starlink is one way to get the internet. Another VPN, or a reachable address, can work. With no path to the Pi, Apple Home cannot refresh these tiles from away.
 
 ![Apple Home light-level tiles](docs/home-tiles.png)
 
@@ -248,11 +271,13 @@ Paste the script. It uses the same saved host as the status widget. Run it once 
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
 
-## Someone else's devices
+## Contributing
+
+Improvements are welcome. That includes the widget UI, the reader, Homebridge, and new features. Open a pull request, fork the repository, and star it if you use it.
+
+The gap this code hits most often is another device type. Open that pull request with the Instant Readout layout for the new record. A label in the keys file does not add a layout that is not in the table above.
 
 A person, or a coding agent pointed at this repository, can run `setup.sh` on a Pi for devices they do not own. That writes the keys only on that Pi. It does not add the agent, or that person, as a contributor to this project.
-
-Improvements belong in a pull request. The one this code is missing most often is support for another device type. Open that pull request with the Instant Readout layout for the new record. A label in the keys file does not add a layout that is not in the table above.
 
 ## What is in this repository
 
