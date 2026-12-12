@@ -257,8 +257,6 @@ The voltage text sits inside a full-width bar for the house and starter batterie
 
 The time in the top right is the device `updated` time from the status JSON, shown as hours and minutes in the Pi's local time. It uses the solar device's time when that device is present.
 
-![Status widget](docs/status-widget.png)
-
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
 Neither script contains the Pi's address. Setup does not write it into the repo. Both scripts read the same saved host. To change it, delete the `victron-status-host` file in Scriptable's iCloud folder and run either script in the app again. A widget that has no saved host shows a note to open the script. The widget itself cannot show the prompt.
@@ -268,8 +266,6 @@ Neither script contains the Pi's address. Setup does not write it into the repo.
 The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronTrend.js). It is not a mode of the 2×2 widget. iOS home-screen widgets cannot swipe between views, so add a second Scriptable widget and choose this script. Use the medium or large size. The small square stays `VictronStatus.js`.
 
 Paste the script. It uses the same saved host as the status widget. Run it once in the Scriptable app if that host is not saved yet. Do not put the address in the script. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the last 24 hours, or 10 W when the day is flatter than that. The horizontal axis is one solar day, 6:00 on the left through 6:00 the next day on the right, labeled every 3 hours. Before noon the chart keeps the previous 6:00-to-6:00 day so overnight voltage stays visible. At noon it rolls forward. A vertical mark shows the current time when it falls inside that day. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
-
-![Trend widget](docs/trend-widget.png)
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
 
