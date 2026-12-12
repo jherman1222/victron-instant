@@ -2,7 +2,7 @@
 
 ## TLDR
 
-A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. A 0.3 m VE.Direct cable plus a GlobalLink 520, the small remote box instead of a Cerbo GX, is $234.60 on Powerwerx ($17.85 plus $216.75). The project is free, open source, and customizable. The iPhone widgets are features Victron does not offer: Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
+This project shows live widgets of Victron data for different Victron product types. A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. A 0.3 m VE.Direct cable plus a GlobalLink 520, the small remote box instead of a Cerbo GX, is $234.60 on Powerwerx ($17.85 plus $216.75). The project is free, open source, and customizable. The iPhone widgets are features Victron does not offer: Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
 
 ![Victron BLE to the Pi, then a split. One branch is optional Apple Home via Homebridge. The other is the HTTP JSON the iPhone widgets read. The widgets do not depend on Home.](docs/data-path.png)
 
@@ -16,9 +16,7 @@ Apple Home shows these values as lux sensors because that is how the numbers are
 
 Tips: This is free and open source, and if you use it a few dollars is welcome at https://www.paypal.me/Metaldetected.
 
-![Status widget](docs/status-widget.png)
-
-![Trend widget](docs/trend-widget.png)
+![Status and trend widgets on a phone](docs/widgets-full.jpg)
 
 Contributions are welcome. Improve the UI or the features, open a pull request, fork the repo, and star it.
 
@@ -289,6 +287,6 @@ A person, or a coding agent pointed at this repository, can run `setup.sh` on a 
 | `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each, then the array wattage once |
 | `scriptable/VictronStatus.js` | Small 2×2 Scriptable widget. Bars, Vmin/Vmax, Pmax, yield hold, and a saved Tailscale host |
 | `scriptable/VictronTrend.js` | Medium or large solar-day chart from `samples`. Same saved host. Not a swipe of the 2×2 |
-| `docs/` | Cropped pictures of the status widget, the trend widget, and the Apple Home tiles |
+| `docs/` | The phone screenshot of both widgets, the data-path diagram, and the Apple Home tiles |
 
 This is not a Victron product. Instant Readout is Victron's broadcast for other readers. The advertisement key decrypts that device's broadcasts. It does not let you change settings.
