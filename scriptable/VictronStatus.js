@@ -91,6 +91,15 @@ try {
       if (Object.prototype.hasOwnProperty.call(body, "state_of_charge")) {
         addRow(widget, "Charge", fmt(body.state_of_charge, " %"));
       }
+      if (Object.prototype.hasOwnProperty.call(body, "voltage_high_24h")) {
+        addRow(widget, "24h high", fmt(body.voltage_high_24h, " V"));
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "voltage_low_24h")) {
+        addRow(widget, "24h low", fmt(body.voltage_low_24h, " V"));
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "power_high_24h")) {
+        addRow(widget, "24h max", fmt(body.power_high_24h, " W"));
+      }
     }
   }
 } catch (error) {

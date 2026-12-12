@@ -12,7 +12,9 @@ from pathlib import Path
 
 KEYS_PATH = Path("/home/jh/.config/victron-instant/keys")
 STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
+HISTORY_PATH = Path("/home/jh/.local/share/victron-instant/history.json")
 FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
+WINDOW_SECONDS = 24 * 60 * 60
 COMPANY = 0x02E1
 # Each product type has its own Instant Readout layout. These are the only
 # layouts this file decodes:
@@ -329,6 +331,10 @@ class SnoopStream:
         return found
 
 
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def empty_device(kind):
     if kind == "solar":
         return {
@@ -336,12 +342,17 @@ def empty_device(kind):
             "voltage": None,
             "power": None,
             "yield_today": None,
+            "voltage_high_24h": None,
+            "voltage_low_24h": None,
+            "power_high_24h": None,
             "updated": None,
         }
     if kind == "dc-dc":
         return {
             "type": "dc-dc",
             "voltage": None,
+            "voltage_high_24h": None,
+            "voltage_low_24h": None,
             "updated": None,
         }
     if kind == "battery-monitor":
@@ -351,9 +362,143 @@ def empty_device(kind):
             "current": None,
             "power": None,
             "state_of_charge": None,
+            "voltage_high_24h": None,
+            "voltage_low_24h": None,
             "updated": None,
         }
     return None
+
+
+class RollingHistory:
+    """Samples for a rolling 24-hour window. The window follows the clock."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.devices = {}
+        self.dirty = False
+        self.last_save = 0.0
+
+    def load(self):
+        try:
+            raw = json.loads(self.path.read_text())
+        except (OSError, json.JSONDecodeError, UnicodeError):
+            raw = {}
+        devices = {}
+        if isinstance(raw, dict):
+            for name, body in raw.items():
+                if not isinstance(name, str) or not isinstance(body, dict):
+                    continue
+                series = {}
+                for key in ("voltage", "power"):
+                    rows = body.get(key)
+                    if not isinstance(rows, list):
+                        continue
+                    clean = []
+                    for row in rows:
+                        if (
+                            isinstance(row, list)
+                            and len(row) == 2
+                            and is_number(row[0])
+                            and is_number(row[1])
+                        ):
+                            clean.append([row[0], row[1]])
+                    if clean:
+                        series[key] = clean
+                if series:
+                    devices[name] = series
+        self.devices = devices
+
+    def _drop_old(self, rows, now):
+        cutoff = now - WINDOW_SECONDS
+        index = 0
+        while index < len(rows) and rows[index][0] < cutoff:
+            index += 1
+        if index:
+            del rows[:index]
+            self.dirty = True
+
+    def note(self, name, series, value, now):
+        bucket = self.devices.setdefault(name, {})
+        rows = bucket.setdefault(series, [])
+        if rows and rows[-1][1] == value:
+            rows[-1][0] = now
+            grew = False
+        else:
+            rows.append([now, value])
+            grew = True
+        self._drop_old(rows, now)
+        self.dirty = True
+        return grew
+
+    def _rows(self, name, series, now):
+        rows = self.devices.get(name, {}).get(series)
+        if not rows:
+            return []
+        self._drop_old(rows, now)
+        return rows
+
+    def observe(self, name, kind, fields, now):
+        grew = False
+        voltage = fields.get("voltage")
+        if is_number(voltage):
+            grew = self.note(name, "voltage", voltage, now) or grew
+        if kind == "solar":
+            power = fields.get("power")
+            if is_number(power):
+                grew = self.note(name, "power", power, now) or grew
+        return grew
+
+    def apply(self, status, name, kind, now):
+        body = status.get(name)
+        if not isinstance(body, dict):
+            return False
+        changed = False
+        voltage_rows = self._rows(name, "voltage", now)
+        high = max((row[1] for row in voltage_rows), default=None)
+        low = min((row[1] for row in voltage_rows), default=None)
+        for key, value in (("voltage_high_24h", high), ("voltage_low_24h", low)):
+            if body.get(key) != value:
+                body[key] = value
+                changed = True
+        if kind == "solar":
+            power_rows = self._rows(name, "power", now)
+            peak = max((row[1] for row in power_rows), default=None)
+            if body.get("power_high_24h") != peak:
+                body["power_high_24h"] = peak
+                changed = True
+        return changed
+
+    def refresh(self, status, devices, now):
+        changed = False
+        for dev in devices.values():
+            if self.apply(status, dev["name"], dev["type"], now):
+                changed = True
+        return changed
+
+    def save(self, names, now):
+        allowed = set(names)
+        payload = {}
+        for name, series in self.devices.items():
+            if name not in allowed:
+                continue
+            kept = {}
+            for key, rows in series.items():
+                self._drop_old(rows, now)
+                if rows:
+                    kept[key] = rows
+            if kept:
+                payload[name] = kept
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload) + "\n")
+        os.chmod(tmp, 0o644)
+        tmp.replace(self.path)
+        self.dirty = False
+        self.last_save = now
+
+    def save_if_due(self, names, now):
+        if self.dirty and now - self.last_save >= 60:
+            self.save(names, now)
 
 
 def blank_status(devices):
@@ -387,8 +532,14 @@ def main():
     if not devices:
         log("reader has no supported devices")
         return 1
+    history = RollingHistory(HISTORY_PATH)
+    history.load()
+    device_names = [dev["name"] for dev in devices.values()]
     status = blank_status(devices)
+    now = time.time()
+    history.refresh(status, devices, now)
     write_status(status)
+    history.save_if_due(device_names, now)
     stop_scan()
     FIFO_PATH.parent.mkdir(parents=True, exist_ok=True)
     if FIFO_PATH.exists():
@@ -419,11 +570,18 @@ def main():
     if lescan.poll() is not None:
         err = (lescan.stderr.read() or b"").decode("utf-8", "replace").strip()
         log("lescan failed: " + (err.splitlines()[-1] if err else "exited"))
+    last_expire = time.time()
     try:
         fd = capture_fd
         while running and btmon.poll() is None and lescan.poll() is None:
             ready, _, _ = select.select([fd], [], [], 0.5)
+            now = time.time()
             if not ready:
+                if now - last_expire >= 30:
+                    last_expire = now
+                    if history.refresh(status, devices, now):
+                        write_status(status)
+                    history.save_if_due(device_names, now)
                 continue
             try:
                 chunk = os.read(fd, 4096)
@@ -437,11 +595,14 @@ def main():
                     continue
                 dev = devices[mac]
                 kind = dev["type"]
+                name = dev["name"]
                 for record in victron_payloads(ad):
                     fields = decode(dev["key"], record, kind)
                     if not fields:
                         continue
-                    name = dev["name"]
+                    now = time.time()
+                    grew = history.observe(name, kind, fields, now)
+                    stats_changed = history.apply(status, name, kind, now)
                     changed = False
                     for key_name, value in fields.items():
                         if status[name].get(key_name) != value:
@@ -449,13 +610,20 @@ def main():
                             changed = True
                     if changed:
                         status[name]["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                    if changed or stats_changed:
                         write_status(status)
+                    if changed:
                         log("%s type=%s %s" % (
                             name,
                             kind,
                             " ".join("%s=%s" % item for item in fields.items()),
                         ))
+                    if grew:
+                        history.save(device_names, now)
+                    else:
+                        history.save_if_due(device_names, now)
     finally:
+        history.save(device_names, time.time())
         for proc in (lescan, btmon):
             if proc.poll() is None:
                 proc.terminate()

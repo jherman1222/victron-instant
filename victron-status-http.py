@@ -19,6 +19,9 @@ PUBLISHED_FIELDS = (
     "power",
     "yield_today",
     "state_of_charge",
+    "voltage_high_24h",
+    "voltage_low_24h",
+    "power_high_24h",
     "updated",
 )
 

@@ -146,11 +146,16 @@ Until the first good advertisement, the values are `null`. The object names are 
     "voltage": null,
     "power": null,
     "yield_today": null,
+    "voltage_high_24h": null,
+    "voltage_low_24h": null,
+    "power_high_24h": null,
     "updated": null
   },
   "<your other label>": {
     "type": "dc-dc",
     "voltage": null,
+    "voltage_high_24h": null,
+    "voltage_low_24h": null,
     "updated": null
   },
   "<your battery label>": {
@@ -159,12 +164,22 @@ Until the first good advertisement, the values are `null`. The object names are 
     "current": null,
     "power": null,
     "state_of_charge": null,
+    "voltage_high_24h": null,
+    "voltage_low_24h": null,
     "updated": null
   }
 }
 ```
 
 `voltage` is volts. `current` is amps, and it is present for a battery monitor. `power` is watts. On a solar charger that watts value is the field from the solar record. On a battery monitor it is voltage times current. `yield_today` is kilowatt-hours today. `state_of_charge` is percent. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
+
+`voltage_high_24h` and `voltage_low_24h` are the highest and lowest voltage seen for that device in the past 24 hours. `power_high_24h` is only on a solar device. It is the highest solar watts in that same window.
+
+## Rolling 24 hours
+
+Each voltage reading is kept, and each solar watt reading is kept, for 24 hours. The window moves with the clock. It does not reset at midnight. When the oldest sample falls out of the window, the high and low are calculated again from the samples that are left.
+
+The samples are stored in `~/.local/share/victron-instant/history.json`. A restart reads that file, so the high and low are still there. The file holds timestamps and numbers, not encryption keys. Until the first sample for a field, that field is `null`.
 
 From another device on the van LAN, open `http://<the-pi-on-the-van-lan>:8787/status.json`. From the phone, turn Tailscale on and open `http://<tailscale-ip>:8787/status.json`. Both hit the same server.
 
@@ -196,7 +211,7 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 2. In Scriptable, create a script and paste the contents of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js).
 3. Replace `YOUR_PI_TAILSCALE_ADDRESS` so the URL is `http://<tailscale-ip>:8787/status.json`. `<tailscale-ip>` is the address `tailscale ip -4` printed on the Pi, or the Pi's MagicDNS name. Do not commit that address.
 4. Run the script once in Scriptable. It previews a medium widget.
-5. Add a Scriptable widget to the iPhone home screen and choose this script. The widget lists each label and the values for that device type.
+5. Add a Scriptable widget to the iPhone home screen and choose this script. The widget lists each label and the values for that device type, then the rolling 24-hour high voltage, low voltage, and, for a solar device, max watts.
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
