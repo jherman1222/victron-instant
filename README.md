@@ -2,7 +2,7 @@
 
 ## TLDR
 
-A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. Victron has no iOS home-screen widget. VRM, Victron's remote portal, expects a VE.Direct cable or a GX device into Victron's cloud. This project uses the advertisement the gear already broadcasts, and Scriptable draws the widgets.
+A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
 
 ```mermaid
 flowchart TD
@@ -16,6 +16,8 @@ Away from the van, the Pi needs internet and the phone needs a path to the Pi. S
 The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw.
 
 Apple Home shows these values as lux sensors because that is how the numbers are carried. The tile says lux. The number is volts, watts, kilowatt-hours, or percent.
+
+Tips: This is free and open source, and if you use it a few dollars is welcome at https://www.paypal.me/Metaldetected.
 
 ![Status widget](docs/status-widget.png)
 
@@ -274,8 +276,6 @@ This widget is the solar charge controller only: battery voltage and solar watts
 ## Contributing
 
 Improvements are welcome. That includes the widget UI, the reader, Homebridge, and new features. Open a pull request, fork the repository, and star it if you use it.
-
-Tips: If this project is useful, a couple of dollars is welcome at https://www.paypal.me/Metaldetected/2.
 
 The gap this code hits most often is another device type. Open that pull request with the Instant Readout layout for the new record. A label in the keys file does not add a layout that is not in the table above.
 
