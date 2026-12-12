@@ -223,6 +223,50 @@ function drawScale(canvas, scale, text, color, rect, style, alignRight) {
   canvas.drawTextInRect(text(scale.dataLow), new Rect(rect.x, rect.y + rect.height - style.tick - 2, rect.width, style.tick + 3));
 }
 
+function hourText(hour) {
+  if (hour === 0) return "12a";
+  if (hour === 12) return "12p";
+  if (hour < 12) return String(hour) + "a";
+  return String(hour - 12) + "p";
+}
+
+function hourTicks(start, now) {
+  const ticks = [];
+  const cursor = new Date(start * 1000);
+  cursor.setMinutes(0, 0, 0);
+  if (cursor.getTime() / 1000 <= start) cursor.setHours(cursor.getHours() + 1);
+  while (cursor.getTime() / 1000 < now) {
+    const hour = cursor.getHours();
+    if (hour === 0 || hour === 6 || hour === 12 || hour === 18) {
+      ticks.push({at: cursor.getTime() / 1000, label: hourText(hour)});
+    }
+    cursor.setHours(cursor.getHours() + 1);
+  }
+  return ticks;
+}
+
+function drawTimeAxis(canvas, plot, start, now, style) {
+  const ticks = hourTicks(start, now);
+  const span = now - start || 1;
+  const labelH = style.tick + 2;
+  for (let index = 0; index < ticks.length; index++) {
+    const tick = ticks[index];
+    const x = plot.x + ((tick.at - start) / span) * plot.width;
+    if (x < plot.x + 16 || x > plot.x + plot.width - 16) continue;
+    const mark = new Path();
+    mark.move(new Point(x, plot.y + plot.height));
+    mark.addLine(new Point(x, plot.y + plot.height + 3));
+    canvas.addPath(mark);
+    canvas.setStrokeColor(LABEL_COLOR);
+    canvas.setLineWidth(1);
+    canvas.strokePath();
+    canvas.setFont(Font.systemFont(Math.max(9, style.tick - 1)));
+    canvas.setTextColor(LABEL_COLOR);
+    canvas.setTextAlignedCenter();
+    canvas.drawTextInRect(tick.label, new Rect(x - 16, plot.y + plot.height + 3, 32, labelH));
+  }
+}
+
 function drawTrend(voltage, watts, style) {
   const width = style.width;
   const height = style.height;
@@ -231,7 +275,8 @@ function drawTrend(voltage, watts, style) {
   canvas.opaque = false;
   canvas.respectScreenScale = true;
   const gutter = style.tick * 4 + 8;
-  const plot = new Rect(gutter, style.title + 8, width - gutter * 2, height - style.title - 16);
+  const timeAxis = style.tick + 6;
+  const plot = new Rect(gutter, style.title + 8, width - gutter * 2, height - style.title - 16 - timeAxis);
   canvas.setFont(Font.boldSystemFont(style.title));
   canvas.setTextAlignedLeft();
   canvas.setTextColor(VOLTAGE_COLOR);
@@ -252,6 +297,7 @@ function drawTrend(voltage, watts, style) {
   }
   const now = Date.now() / 1000;
   const start = now - WINDOW_SECONDS;
+  drawTimeAxis(canvas, plot, start, now, style);
   drawSeries(canvas, voltage, VOLTAGE_COLOR, plot, start, now, voltageScale);
   drawSeries(canvas, watts, WATT_COLOR, plot, start, now, wattScale);
   const marks = [
