@@ -246,33 +246,37 @@ function drawTrend(voltage, watts, style) {
   canvas.respectScreenScale = true;
   const gutter = style.tick * 4 + 8;
   const timeAxis = style.tick + 6;
-  const plot = new Rect(gutter, style.title + 8, width - gutter * 2, height - style.title - 16 - timeAxis);
+  const labelH = style.title + 2;
+  const gap = 4;
+  const bandH = Math.floor((height - 2 - labelH * 2 - gap - timeAxis) / 2);
+  const plotW = width - gutter - 10;
+  const voltagePlot = new Rect(gutter, 2 + labelH, plotW, bandH);
+  const wattPlot = new Rect(gutter, voltagePlot.y + bandH + gap + labelH, plotW, bandH);
   canvas.setFont(Font.boldSystemFont(style.title));
   canvas.setTextAlignedLeft();
   canvas.setTextColor(VOLTAGE_COLOR);
-  canvas.drawTextInRect("Voltage", new Rect(8, 1, gutter + 70, style.title + 4));
-  canvas.setTextAlignedRight();
+  canvas.drawTextInRect("Voltage", new Rect(4, voltagePlot.y - labelH, 120, labelH));
   canvas.setTextColor(WATT_COLOR);
-  canvas.drawTextInRect("Watts", new Rect(width - gutter - 78, 1, gutter + 70, style.title + 4));
+  canvas.drawTextInRect("Watts", new Rect(4, wattPlot.y - labelH, 120, labelH));
 
   const voltageScale = extent(voltage);
   const wattScale = extent(watts);
   if (voltageScale) {
-    drawAxis(canvas, plot.x, plot.y, plot.y + plot.height, VOLTAGE_COLOR);
-    drawScale(canvas, voltageScale, formatVoltage, VOLTAGE_COLOR, new Rect(4, plot.y, gutter - 8, plot.height), style, false);
+    drawAxis(canvas, voltagePlot.x, voltagePlot.y, voltagePlot.y + voltagePlot.height, VOLTAGE_COLOR);
+    drawScale(canvas, voltageScale, formatVoltage, VOLTAGE_COLOR, new Rect(4, voltagePlot.y, gutter - 8, voltagePlot.height), style, false);
   }
   if (wattScale) {
-    drawAxis(canvas, plot.x + plot.width, plot.y, plot.y + plot.height, WATT_COLOR);
-    drawScale(canvas, wattScale, formatWatts, WATT_COLOR, new Rect(plot.x + plot.width + 4, plot.y, gutter - 8, plot.height), style, true);
+    drawAxis(canvas, wattPlot.x, wattPlot.y, wattPlot.y + wattPlot.height, WATT_COLOR);
+    drawScale(canvas, wattScale, formatWatts, WATT_COLOR, new Rect(4, wattPlot.y, gutter - 8, wattPlot.height), style, false);
   }
   const now = Date.now() / 1000;
   const start = now - WINDOW_SECONDS;
-  drawTimeAxis(canvas, plot, start, now, style);
-  drawSeries(canvas, voltage, VOLTAGE_COLOR, plot, start, now, voltageScale);
-  drawSeries(canvas, watts, WATT_COLOR, plot, start, now, wattScale);
+  drawTimeAxis(canvas, wattPlot, start, now, style);
+  drawSeries(canvas, voltage, VOLTAGE_COLOR, voltagePlot, start, now, voltageScale);
+  drawSeries(canvas, watts, WATT_COLOR, wattPlot, start, now, wattScale);
   const marks = [
-    {points: voltage, scale: voltageScale, color: VOLTAGE_COLOR, text: formatVoltage, side: "left"},
-    {points: watts, scale: wattScale, color: WATT_COLOR, text: formatWatts, side: "right"},
+    {points: voltage, scale: voltageScale, color: VOLTAGE_COLOR, text: formatVoltage, plot: voltagePlot},
+    {points: watts, scale: wattScale, color: WATT_COLOR, text: formatWatts, plot: wattPlot},
   ];
   for (let seriesIndex = 0; seriesIndex < marks.length; seriesIndex++) {
     const series = marks[seriesIndex];
@@ -282,12 +286,12 @@ function drawTrend(voltage, watts, style) {
       const spot = spots[index];
       drawMarker(
         canvas,
-        pointAt(spot.row, plot, start, now, series.scale),
+        pointAt(spot.row, series.plot, start, now, series.scale),
         series.text(spot.row[1]),
         series.color,
-        plot,
+        series.plot,
         style,
-        series.side,
+        "right",
         spot.kind === "low" ? "below" : "above"
       );
     }

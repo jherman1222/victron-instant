@@ -232,7 +232,7 @@ The status script does not contain the Pi's address. Setup does not write it int
 
 The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronTrend.js). It is not a mode of the 2×2 widget. iOS home-screen widgets cannot swipe between views, so add a second Scriptable widget and choose this script. Use the medium or large size. The small square stays `VictronStatus.js`.
 
-Paste the script, and set the same `http://<tailscale-ip>:8787/status.json` URL. Do not commit that address. The chart reads the first solar device's `samples` and draws two lines on one plot. The left side is labeled Voltage, in the same color as the voltage line, with that scale's high and low. The right side is labeled Watts, in the same color as the watts line, with that scale's high and low. Each line marks its own high and low with a dot and the value. The lines are the samples the reader stores about every 5 minutes.
+Paste the script, and set the same `http://<tailscale-ip>:8787/status.json` URL. Do not commit that address. The chart reads the first solar device's `samples` and draws two stacked bands. Voltage is the top band and watts are the bottom band. Each band keeps its own autoscale and color, and each sample is a dot. High and low are still marked. Local hours run along the bottom. The dots are the samples the reader stores about every 5 minutes.
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
 
