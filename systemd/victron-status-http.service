@@ -1,0 +1,12 @@
+[Unit]
+Description=Victron status JSON on the LAN
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/jh/.local/bin/victron-status-http.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

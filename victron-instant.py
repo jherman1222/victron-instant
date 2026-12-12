@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Passive Victron Instant Readout reader. Writes latest values. Does not connect."""
+import json
+import os
+import select
+import signal
+import struct
+import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
+
+KEYS_PATH = Path("/home/jh/.config/victron-instant/keys")
+STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
+FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
+COMPANY = 0x02E1
+PLATES = "YOUR_BT_ADDRESS"
+ORION = "YOUR_BT_ADDRESS"
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def load_keys():
+    found = {}
+    for line in KEYS_PATH.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, addr, keyhex = line.split()
+        found[addr.lower()] = {
+            "name": name.replace("_", " "),
+            "key": bytes.fromhex(keyhex),
+        }
+    return found
+
+
+class BitReader:
+    def __init__(self, data):
+        self._data = data
+        self._index = 0
+
+    def read_unsigned_int(self, num_bits):
+        value = 0
+        for position in range(num_bits):
+            bit = (self._data[self._index >> 3] >> (self._index & 7)) & 1
+            self._index += 1
+            value |= bit << position
+        return value
+
+    def read_signed_int(self, num_bits):
+        value = self.read_unsigned_int(num_bits)
+        if value & (1 << (num_bits - 1)):
+            value -= 1 << num_bits
+        return value
+
+
+def aes_ctr(key, iv, ciphertext):
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+    out = bytearray()
+    counter = iv
+    for i in range(0, len(ciphertext), 16):
+        keystream = encryptor.update(counter.to_bytes(16, "little"))
+        block = ciphertext[i:i + 16]
+        out += bytes(b ^ k for b, k in zip(block, keystream))
+        counter = (counter + 1) & ((1 << 128) - 1)
+    return bytes(out)
+
+
+def decrypt_payload(key, blob):
+    if len(blob) < 8:
+        return None
+    if blob[:2] != b"\xe1\x02":
+        blob = b"\xe1\x02" + blob
+    if len(blob) < 9:
+        return None
+    readout = blob[4]
+    iv = struct.unpack("<H", blob[5:7])[0]
+    encrypted = blob[7:]
+    if not encrypted or encrypted[0] != key[0]:
+        return None
+    return readout, aes_ctr(key, iv, encrypted[1:])
+
+
+def parse_solar(plain):
+    reader = BitReader(plain)
+    state = reader.read_unsigned_int(8)
+    reader.read_unsigned_int(8)
+    battery_v = reader.read_signed_int(16)
+    battery_i = reader.read_signed_int(16)
+    yield_today = reader.read_unsigned_int(16)
+    power = reader.read_unsigned_int(16)
+    voltage = None if battery_v == 0x7FFF else round(battery_v / 100, 2)
+    current = None if battery_i == 0x7FFF else round(battery_i / 10, 1)
+    today = None if yield_today == 0xFFFF else round(yield_today / 100, 2)
+    if voltage is None or not (5 <= voltage <= 80):
+        return None
+    if current is None or not (-200 <= current <= 200):
+        return None
+    if not (0 <= power <= 5000) or today is None or not (0 <= today <= 200):
+        return None
+    return {
+        "voltage": voltage,
+        "power": power,
+        "yield_today": today,
+    }
+
+
+def parse_orion_voltage(readout, plain):
+    reader = BitReader(plain)
+    if readout == 0x04:
+        reader.read_unsigned_int(8)
+        reader.read_unsigned_int(8)
+        input_v = reader.read_unsigned_int(16)
+        output_v = reader.read_signed_int(16)
+        voltage = None if output_v == 0x7FFF else output_v / 100
+        if voltage is None and input_v != 0xFFFF:
+            voltage = input_v / 100
+    elif readout == 0x0F:
+        reader.read_unsigned_int(8)
+        reader.read_unsigned_int(8)
+        output_v = reader.read_unsigned_int(16)
+        reader.read_unsigned_int(16)
+        input_v = reader.read_unsigned_int(16)
+        voltage = None if output_v == 0xFFFF else output_v / 100
+        if voltage is None and input_v != 0xFFFF:
+            voltage = input_v / 100
+    else:
+        return None
+    if voltage is None or not (5 <= voltage <= 80):
+        return None
+    return {"voltage": round(voltage, 2)}
+
+
+def decode(key, record, kind):
+    blob = record[2:] if len(record) > 2 else record
+    parsed = decrypt_payload(key, blob)
+    if not parsed:
+        return None
+    readout, plain = parsed
+    if kind == "plates" and readout == 0x01:
+        return parse_solar(plain)
+    if kind == "orion":
+        return parse_orion_voltage(readout, plain)
+    return None
+
+
+def victron_payloads(ad):
+    found = []
+    i = 0
+    while i + 1 < len(ad):
+        ln = ad[i]
+        if ln == 0 or i + 1 + ln > len(ad):
+            break
+        typ = ad[i + 1]
+        val = bytes(ad[i + 2:i + 1 + ln])
+        i += 1 + ln
+        if typ == 0xFF and len(val) >= 2 and val[0] == 0xE1 and val[1] == 0x02:
+            found.append(val[2:])
+    return found
+
+
+def parse_reports(buf):
+    reports = []
+    if len(buf) < 3 or buf[0] != 0x3E:
+        return reports
+    params = buf[2:]
+    if not params:
+        return reports
+    body = params[1:]
+    if not body:
+        return reports
+    n = body[0]
+    off = 1
+    sub = params[0]
+    if sub == 0x02:
+        for _ in range(n):
+            if off + 9 > len(body):
+                break
+            dlen = body[off + 8]
+            if off + 9 + dlen > len(body):
+                break
+            reports.append((bytes(body[off + 2:off + 8]), bytes(body[off + 9:off + 9 + dlen])))
+            off += 9 + dlen + 1
+    elif sub == 0x0D:
+        for _ in range(n):
+            if off + 24 > len(body):
+                break
+            dlen = body[off + 23]
+            if off + 24 + dlen > len(body):
+                break
+            reports.append((bytes(body[off + 3:off + 9]), bytes(body[off + 24:off + 24 + dlen])))
+            off += 24 + dlen
+    return reports
+
+
+def reports_from_packet(pkt):
+    candidates = []
+    if len(pkt) >= 6:
+        opcode, _index, plen = struct.unpack_from("<HHH", pkt, 0)
+        payload = pkt[6:6 + plen] if 6 + plen <= len(pkt) else pkt[6:]
+        if opcode == 3 and payload:
+            candidates.append(payload)
+    if pkt[:1] == b"\x04":
+        candidates.append(pkt[1:])
+    if pkt[:1] == b"\x3e":
+        candidates.append(pkt)
+    for cand in candidates:
+        reports = parse_reports(cand)
+        if reports:
+            return reports
+    return []
+
+
+def mac_of(raw):
+    rev = ":".join(f"{b:02x}" for b in raw[::-1])
+    fwd = ":".join(f"{b:02x}" for b in raw)
+    if rev in (PLATES, ORION):
+        return rev
+    if fwd in (PLATES, ORION):
+        return fwd
+    return None
+
+
+class SnoopStream:
+    def __init__(self):
+        self.buf = b""
+        self.header = False
+
+    def feed(self, data):
+        self.buf += data
+        found = []
+        if not self.header:
+            if len(self.buf) < 16:
+                return found
+            if self.buf[:8] != b"btsnoop\x00":
+                if not getattr(self, "logged_header", False):
+                    self.logged_header = True
+                    log("capture header mismatch")
+                return found
+            self.buf = self.buf[16:]
+            self.header = True
+        while len(self.buf) >= 24:
+            _orig, inc, _flags, _drops = struct.unpack_from(">IIII", self.buf, 0)
+            if inc < 0 or len(self.buf) < 24 + inc:
+                break
+            pkt = self.buf[24:24 + inc]
+            self.buf = self.buf[24 + inc:]
+            found.extend(reports_from_packet(pkt))
+        return found
+
+
+def blank_status():
+    return {
+        "Dark Energy Plates": {
+            "voltage": None,
+            "power": None,
+            "yield_today": None,
+            "updated": None,
+        },
+        "Orion": {
+            "voltage": None,
+            "updated": None,
+        },
+    }
+
+
+def write_status(status):
+    STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATUS_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(status, indent=2) + "\n")
+    os.chmod(tmp, 0o644)
+    tmp.replace(STATUS_PATH)
+
+
+def stop_scan():
+    subprocess.run(
+        ["/usr/bin/hcitool", "-i", "hci0", "cmd", "0x08", "0x000C", "0x00", "0x00"],
+        capture_output=True,
+    )
+    subprocess.run(
+        ["busctl", "call", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "StopDiscovery"],
+        capture_output=True,
+    )
+
+
+def main():
+    devices = load_keys()
+    if PLATES not in devices or ORION not in devices:
+        log("reader missing a device entry")
+        return 1
+    status = blank_status()
+    write_status(status)
+    stop_scan()
+    FIFO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if FIFO_PATH.exists():
+        FIFO_PATH.unlink()
+    os.mkfifo(FIFO_PATH, 0o600)
+    capture_fd = os.open(FIFO_PATH, os.O_RDONLY | os.O_NONBLOCK)
+    capture_hold = os.open(FIFO_PATH, os.O_WRONLY | os.O_NONBLOCK)
+    btmon = subprocess.Popen(
+        ["/usr/bin/btmon", "-i", "hci0", "-w", str(FIFO_PATH)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    lescan = subprocess.Popen(
+        ["/usr/bin/hcitool", "-i", "hci0", "lescan", "--passive", "--duplicates"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    stream = SnoopStream()
+    running = True
+
+    def shutdown(signum, _frame):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    time.sleep(0.4)
+    if lescan.poll() is not None:
+        err = (lescan.stderr.read() or b"").decode("utf-8", "replace").strip()
+        log("lescan failed: " + (err.splitlines()[-1] if err else "exited"))
+    try:
+        fd = capture_fd
+        while running and btmon.poll() is None and lescan.poll() is None:
+            ready, _, _ = select.select([fd], [], [], 0.5)
+            if not ready:
+                continue
+            try:
+                chunk = os.read(fd, 4096)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                break
+            for addr, ad in stream.feed(chunk):
+                mac = mac_of(addr)
+                if mac is None:
+                    continue
+                dev = devices[mac]
+                kind = "plates" if mac == PLATES else "orion"
+                for record in victron_payloads(ad):
+                    fields = decode(dev["key"], record, kind)
+                    if not fields:
+                        continue
+                    name = dev["name"]
+                    changed = False
+                    for key_name, value in fields.items():
+                        if status[name].get(key_name) != value:
+                            status[name][key_name] = value
+                            changed = True
+                    if changed:
+                        status[name]["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                        write_status(status)
+                        if kind == "plates":
+                            log(
+                                "plates voltage=%s power=%s yield_today=%s"
+                                % (fields["voltage"], fields["power"], fields["yield_today"])
+                            )
+                        else:
+                            log("orion voltage=%s" % fields["voltage"])
+    finally:
+        for proc in (lescan, btmon):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        for held in (capture_fd, capture_hold):
+            try:
+                os.close(held)
+            except OSError:
+                pass
+        if FIFO_PATH.exists():
+            FIFO_PATH.unlink()
+        stop_scan()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
