@@ -34,11 +34,13 @@ const ROW_TEXT = {
 
 const GREEN = new Color("#30d158");
 const YELLOW = new Color("#ffd60a");
+const ORANGE = new Color("#ff9f0a");
 const RED = new Color("#ff453a");
 const POWER_BAR = new Color("#ffb020");
 const TRACK = new Color("#3a3a3c");
-const BAR_WIDTH = 132;
-const STARTER_BAR = [11.8, 12.8];
+const BAR_WIDTH = 147;
+const BAR_HEIGHT = 18;
+const STARTER_BAR = [11.8, 12.4];
 const HOUSE_BAR = [12.0, 14.4];
 
 function fmt(value, suffix) {
@@ -54,6 +56,15 @@ function fmtPower(power, pmax) {
   return live + "/" + peak + " W";
 }
 
+function fmtVolts(value) {
+  if (typeof value !== "number" || !isFinite(value)) return "—";
+  return value.toFixed(2);
+}
+
+function fmtSpan(low, high) {
+  return fmtVolts(low) + "/" + fmtVolts(high) + " V";
+}
+
 function listed(field) {
   return FIELDS.indexOf(field) !== -1;
 }
@@ -61,9 +72,9 @@ function listed(field) {
 function voltageColor(type, value) {
   if (typeof value !== "number") return Color.white();
   if (type === "dc-dc") {
-    if (value > 12.4) return GREEN;
-    if (value >= 12.0) return YELLOW;
-    return RED;
+    if (value < 11.9) return RED;
+    if (value < 12.15) return ORANGE;
+    return GREEN;
   }
   if (type === "solar") {
     if (value >= 13.2) return GREEN;
@@ -96,13 +107,42 @@ function spanFraction(value, span) {
   return (value - span[0]) / (span[1] - span[0]);
 }
 
-function addVoltageBar(widget, type, value) {
-  if (typeof value !== "number") return;
-  if (type === "dc-dc") {
-    addBar(widget, spanFraction(value, STARTER_BAR), voltageColor(type, value));
-  } else if (type === "solar") {
-    addBar(widget, spanFraction(value, HOUSE_BAR), voltageColor(type, value));
+function voltageBarImage(label, fraction, color) {
+  const ctx = new DrawContext();
+  ctx.size = new Size(BAR_WIDTH, BAR_HEIGHT);
+  ctx.opaque = false;
+  ctx.respectScreenScale = true;
+  const clamped = Math.max(0, Math.min(1, fraction));
+  const fillWidth = Math.round(BAR_WIDTH * clamped);
+  ctx.setFillColor(TRACK);
+  ctx.fillRect(new Rect(0, 0, BAR_WIDTH, BAR_HEIGHT));
+  if (fillWidth > 0) {
+    ctx.setFillColor(color);
+    ctx.fillRect(new Rect(0, 0, fillWidth, BAR_HEIGHT));
   }
+  ctx.setFont(Font.boldSystemFont(12));
+  ctx.setTextAlignedCenter();
+  ctx.setTextColor(new Color("#000000"));
+  const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  for (let index = 0; index < offsets.length; index++) {
+    ctx.drawTextInRect(label, new Rect(offsets[index][0], 2 + offsets[index][1], BAR_WIDTH, BAR_HEIGHT));
+  }
+  ctx.setTextColor(Color.white());
+  ctx.drawTextInRect(label, new Rect(0, 2, BAR_WIDTH, BAR_HEIGHT));
+  return ctx.getImage();
+}
+
+function addVoltageBar(widget, type, value) {
+  let span = null;
+  if (type === "dc-dc") span = STARTER_BAR;
+  else if (type === "solar") span = HOUSE_BAR;
+  else return false;
+  const fraction = typeof value === "number" ? spanFraction(value, span) : 0;
+  const color = typeof value === "number" ? voltageColor(type, value) : TRACK;
+  const image = widget.addImage(voltageBarImage(fmtVolts(value) + " V", fraction, color));
+  image.imageSize = new Size(BAR_WIDTH, BAR_HEIGHT);
+  image.cornerRadius = 3;
+  return true;
 }
 
 function powerScale(body) {
@@ -145,7 +185,7 @@ function showNote(widget, title, message) {
 }
 
 const widget = new ListWidget();
-widget.setPadding(4, 8, 4, 8);
+widget.setPadding(3, 4, 3, 4);
 widget.spacing = 1;
 widget.backgroundColor = new Color("#1c1c1e");
 widget.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
@@ -190,11 +230,15 @@ try {
       const combinePower = listed("power") && listed("Pmax")
         && Object.prototype.hasOwnProperty.call(body, "power")
         && Object.prototype.hasOwnProperty.call(body, "Pmax");
+      const combineRange = listed("Vmin") && listed("Vmax")
+        && Object.prototype.hasOwnProperty.call(body, "Vmin")
+        && Object.prototype.hasOwnProperty.call(body, "Vmax");
       for (let fieldIndex = 0; fieldIndex < FIELDS.length; fieldIndex++) {
         const field = FIELDS[fieldIndex];
         const text = ROW_TEXT[field];
         if (!text || !Object.prototype.hasOwnProperty.call(body, field)) continue;
         if (body.type === "dc-dc" && (field === "Vmin" || field === "Vmax")) continue;
+        if (field === "voltage" && addVoltageBar(widget, body.type, body.voltage)) continue;
         if (combinePower && (field === "power" || field === "Pmax")) {
           if (field === "power") {
             addRow(widget, "Power", fmtPower(body.power, body.Pmax));
@@ -202,9 +246,15 @@ try {
           }
           continue;
         }
-        const color = field === "voltage" ? voltageColor(body.type, body.voltage) : null;
-        addRow(widget, text[0], fmt(body[field], text[1]), color);
-        if (field === "voltage") addVoltageBar(widget, body.type, body.voltage);
+        if (combineRange && (field === "Vmin" || field === "Vmax")) {
+          if (field === "Vmax") addRow(widget, "vmin/vmax", fmtSpan(body.Vmin, body.Vmax));
+          continue;
+        }
+        if (field === "Vmin" || field === "Vmax") {
+          addRow(widget, text[0], fmtVolts(body[field]) + " V");
+          continue;
+        }
+        addRow(widget, text[0], fmt(body[field], text[1]));
         if (field === "power") addPowerBar(widget, body);
       }
     }
