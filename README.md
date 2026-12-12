@@ -6,7 +6,7 @@ The Pi stays online through Starlink. Tailscale uses that connection, so nothing
 
 Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a light-level sensor. They are light-level sensors so Apple Home does not treat them as temperature or fold them into Climate. Climate stays the HomePod. Home still labels each tile as ambient light. The number on the tile is volts, watts, kilowatt-hours, or percent, depending on the field.
 
-The iPhone widget is a Scriptable script. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` into Scriptable yourself and set the URL to `http://<tailscale-ip>:8787/status.json`, with Tailscale turned on.
+Two Scriptable scripts draw the iPhone widgets. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` and `scriptable/VictronTrend.js` into Scriptable yourself. The first time you run either script in the Scriptable app, it asks for the Pi's Tailscale name or address and saves that host on the phone. Later runs use the saved host, and replacing the script does not clear it. The phone needs Tailscale turned on.
 
 `setup.sh` asks how many devices to add, then for each one asks for a name you choose, the Bluetooth address, the encryption key, and a device type from the list below. It stores them in your home directory on the Pi. This repository does not contain real IP addresses, Bluetooth addresses, encryption keys, or passwords.
 
@@ -72,6 +72,8 @@ The script first asks how many Victron devices to add. Then, for each one, it as
 2. Bluetooth address.
 3. Encryption key from VictronConnect. The key is hidden while you type. An all-zero key is rejected.
 4. Device type, `solar`, `dc-dc`, or `battery-monitor`.
+
+After the devices, it asks once for the solar array wattage. That number is the full mark of the power bar in the status widget. Leave it blank and the bar uses the highest solar watts seen instead. The value is stored in `~/.config/victron-instant/array-watts`, outside the git checkout.
 
 In VictronConnect, open the device, tap the gear, open the three-dot menu, and choose **Product info**. Turn on **Instant readout via Bluetooth**. Tap **Show** next to **Instant readout details**. Copy the Bluetooth address and the advertisement key. The key is 32 hexadecimal characters.
 
@@ -208,6 +210,8 @@ For each device, Homebridge adds one light-level sensor per value that type publ
 
 Homebridge re-reads the JSON file every five seconds and updates the tiles, so Apple Home shows the current readings while the phone can reach the Pi. Away from the van, that path is Tailscale over Starlink: the phone reaches Homebridge on the Pi.
 
+![Apple Home light-level tiles](docs/home-tiles.png)
+
 The plugin removes any temperature service it finds on these accessories. The light-level range is wide enough to hold a watt reading.
 
 ## iPhone home-screen widget
@@ -218,21 +222,29 @@ Scriptable has to be installed by you, from the App Store. `setup.sh` cannot ins
 2. In Scriptable, create a script and paste the contents of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js).
 3. Run the script once in Scriptable. It asks for the Pi's Tailscale name or address, from `tailscale ip -4` on the Pi or the Pi's MagicDNS name, and saves that host in Scriptable. Later runs read the saved file. Replacing the script does not wipe it. Do not put the address in the script.
 4. That run previews the small widget, the 2×2 square.
-5. Add a small Scriptable widget to the iPhone home screen and choose this script. The type and spacing fit that square for one device with the default rows, including the three rolling 24-hour rows.
+5. Add a small Scriptable widget to the iPhone home screen and choose this script. The type and spacing fit that square.
 
 The rows come from the `FIELDS` list at the top of [`scriptable/VictronStatus.js`](scriptable/VictronStatus.js). Delete a name from that list to hide the row. The rolling names in that list are `Vmax`, `Vmin`, and `Pmax`, the same keys as the status JSON. A dc-dc device does not show Vmin or Vmax. Power and Pmax share one line, such as `57/66 W`. Vmin and Vmax share one line, such as `12.00/14.20 V`. A dc-dc voltage is colored for a lead-acid starter: green from 12.15 V up, orange from 11.9 V up to but not including 12.15, and red below 11.9 V. A solar voltage is colored for LiFePO4: green at 13.2 V and above, yellow from 12.5 up to but not including 13.2, and red below 12.5. That one list is the only edit for which rows show. The default list is the live readings plus those three rolling values. A device that does not have a name in its JSON skips that row. Setup does not change the list.
 
+Yield today on the widget is the JSON value, including the overnight hold: after the charger resets yield, the reader keeps the previous day's final yield until solar power goes above 10 W.
+
 The voltage text sits inside a full-width bar for the house and starter batteries. The fill is a solid color, with no gradient. The starter bar is empty at 11.8 V and full at 12.3 V. The house bar runs from 12.0 V to 13.6 V. Anything above those full points stays full. The solar power bar stays under the power line and fills against the array wattage. `setup.sh` asks for that wattage once and the reader stores it in `~/.config/victron-instant/array-watts`, then publishes it as `array_watts` on each solar device. Leave the prompt blank to remove the file. When it is unset, the bar uses `Pmax`, the highest solar watts seen.
+
+The time in the top right is the device `updated` time from the status JSON, shown as hours and minutes in the Pi's local time. It uses the solar device's time when that device is present.
+
+![Status widget](docs/status-widget.png)
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
-The status script does not contain the Pi's address. Setup does not write it into the repo. The trend script still has a placeholder you replace by hand.
+Neither script contains the Pi's address. Setup does not write it into the repo. Both scripts read the same saved host. To change it, delete the `victron-status-host` file in Scriptable's iCloud folder and run either script in the app again. A widget that has no saved host shows a note to open the script. The widget itself cannot show the prompt.
 
 ## 24-hour trend widget
 
 The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronTrend.js). It is not a mode of the 2×2 widget. iOS home-screen widgets cannot swipe between views, so add a second Scriptable widget and choose this script. Use the medium or large size. The small square stays `VictronStatus.js`.
 
-Paste the script, and set the same `http://<tailscale-ip>:8787/status.json` URL. Do not commit that address. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the last 24 hours, or 10 W when the day is flatter than that. The horizontal axis is one solar day, 6:00 on the left through 6:00 the next day on the right, labeled every 3 hours. Before noon the chart keeps the previous 6:00-to-6:00 day so overnight voltage stays visible. At noon it rolls forward. A vertical mark shows the current time when it falls inside that day. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
+Paste the script. It uses the same saved host as the status widget. Run it once in the Scriptable app if that host is not saved yet. Do not put the address in the script. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the last 24 hours, or 10 W when the day is flatter than that. The horizontal axis is one solar day, 6:00 on the left through 6:00 the next day on the right, labeled every 3 hours. Before noon the chart keeps the previous 6:00-to-6:00 day so overnight voltage stays visible. At noon it rolls forward. A vertical mark shows the current time when it falls inside that day. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
+
+![Trend widget](docs/trend-widget.png)
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
 
@@ -250,8 +262,9 @@ Improvements belong in a pull request. The one this code is missing most often i
 | `victron-status-http.py` | JSON on port 8787, every interface |
 | `homebridge/` | Homebridge platform `VictronInstant`. One light-level sensor per published value |
 | `systemd/` | User service units. Setup rewrites the `/home/jh` paths when it installs them |
-| `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each |
-| `scriptable/VictronStatus.js` | Small 2×2 Scriptable widget. You paste it into the iPhone and set the Tailscale URL |
-| `scriptable/VictronTrend.js` | Medium or large trend widget. Two lines from `samples`. Not a swipe of the 2×2 |
+| `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each, then the array wattage once |
+| `scriptable/VictronStatus.js` | Small 2×2 Scriptable widget. Bars, Vmin/Vmax, Pmax, yield hold, and a saved Tailscale host |
+| `scriptable/VictronTrend.js` | Medium or large solar-day chart from `samples`. Same saved host. Not a swipe of the 2×2 |
+| `docs/` | Cropped pictures of the status widget, the trend widget, and the Apple Home tiles |
 
 This is not a Victron product. Instant Readout is Victron's broadcast for other readers. The advertisement key decrypts that device's broadcasts. It does not let you change settings.
