@@ -8,17 +8,20 @@
 // Replacing this script does not remove that file.
 // This phone has to be connected to Tailscale.
 //
-// The Pi stores samples about every 5 minutes. This chart uses a solar
-// charge controller only: its battery voltage and its solar watts.
-// The X axis is one solar day, 6:00 through the next 6:00. It rolls at
-// 6:00. Run this script in the app to choose Today, Yesterday, or Week.
+// The Pi stores samples about every 5 minutes and sends about 24 hours.
+// This phone keeps those fetched samples for 48 hours. The default chart
+// is that rolling window: newest sample at the right. It does not clear
+// at 6:00. Yesterday is the previous solar day, 6:00 through the next
+// 6:00. Week is yield this phone has already fetched.
+// Run this script in the app to choose Today, Yesterday, or Week.
 // A widget parameter of today, yesterday, or week overrides that choice.
-// Week bars are yield this phone has already fetched. The host file is
-// not used for that choice.
+// The host file is not used for that choice.
 
 const HOST_FILE = "victron-status-host";
 const VIEW_FILE = "victron-trend-view";
 const YIELD_FILE = "victron-yield-log";
+const SAMPLE_FILE = "victron-sample-log";
+const HISTORY_SECONDS = 48 * 60 * 60;
 const SAMPLE_SECONDS = 5 * 60;
 const VOLTAGE_LOW = 11;
 const VOLTAGE_HIGH = 14.4;
@@ -146,6 +149,47 @@ async function rememberYield(nowSeconds, yieldToday, power) {
   return log;
 }
 
+function mergeRows(existing, incoming, cutoff) {
+  const byStamp = {};
+  function take(rows) {
+    if (!rows) return;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (!row || row.length < 2) continue;
+      const stamp = Number(row[0]);
+      const value = Number(row[1]);
+      if (!isFinite(stamp) || !isFinite(value) || stamp < cutoff) continue;
+      byStamp[String(stamp)] = value;
+    }
+  }
+  take(existing);
+  take(incoming);
+  const stamps = Object.keys(byStamp).sort(function (a, b) { return Number(a) - Number(b); });
+  const merged = [];
+  for (let index = 0; index < stamps.length; index++) {
+    merged.push([Number(stamps[index]), byStamp[stamps[index]]]);
+  }
+  return merged;
+}
+
+async function rememberSamples(nowSeconds, voltage, power) {
+  let log = {voltage: [], power: []};
+  const raw = await readTextFile(SAMPLE_FILE);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") log = parsed;
+    } catch (error) {
+      log = {voltage: [], power: []};
+    }
+  }
+  const cutoff = nowSeconds - HISTORY_SECONDS;
+  log.voltage = mergeRows(log.voltage, voltage, cutoff);
+  log.power = mergeRows(log.power, power, cutoff);
+  writeTextFile(SAMPLE_FILE, JSON.stringify(log));
+  return log;
+}
+
 function weekSlots(nowSeconds, days) {
   const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const today = dateKey(new Date(nowSeconds * 1000));
@@ -169,7 +213,7 @@ async function chooseView() {
   if (config.runsInWidget) return known ? saved : "today";
   const alert = new Alert();
   alert.title = "Trend view";
-  alert.message = "Today rolls forward at 6:00. Week shows yield this phone has already fetched.";
+  alert.message = "Today is the last 48 hours, newest at the right. Yesterday is the previous solar day, 6:00 to 6:00.";
   alert.addAction("Today");
   alert.addAction("Yesterday");
   alert.addAction("Week");
@@ -212,7 +256,7 @@ async function askHost() {
   return normalizeHost(alert.textFieldValue(0));
 }
 
-function inWindow(rows, start, end) {
+function inWindow(rows, start, end, includeEnd) {
   const kept = [];
   if (!rows) return kept;
   for (let index = 0; index < rows.length; index++) {
@@ -221,7 +265,9 @@ function inWindow(rows, start, end) {
     const stamp = Number(row[0]);
     const value = Number(row[1]);
     if (!isFinite(stamp) || !isFinite(value)) continue;
-    if (stamp >= start && stamp < end) kept.push([stamp, value]);
+    if (stamp < start) continue;
+    if (includeEnd ? stamp > end : stamp >= end) continue;
+    kept.push([stamp, value]);
   }
   return kept;
 }
@@ -238,17 +284,27 @@ function seriesMax(rows) {
   return high;
 }
 
-function solarDay(nowSeconds, which) {
+function previousSolarDay(nowSeconds) {
   const now = new Date(nowSeconds * 1000);
   const start = new Date(now.getTime());
   start.setHours(6, 0, 0, 0);
   if (now.getTime() < start.getTime()) start.setDate(start.getDate() - 1);
-  if (which === "yesterday") start.setDate(start.getDate() - 1);
+  start.setDate(start.getDate() - 1);
   const startSeconds = start.getTime() / 1000;
   return {
     start: startSeconds,
     end: startSeconds + 24 * 60 * 60,
-    name: which === "yesterday" ? "Yesterday" : "Today",
+    name: "Yesterday",
+    rolling: false,
+  };
+}
+
+function rollingWindow(nowSeconds) {
+  return {
+    start: nowSeconds - HISTORY_SECONDS,
+    end: nowSeconds,
+    name: "48h",
+    rolling: true,
   };
 }
 
@@ -263,19 +319,13 @@ function clockTime(updated) {
   return hour + ":" + match[2] + suffix;
 }
 
-function collect(data, start, end) {
-  const names = Object.keys(data);
-  for (let index = 0; index < names.length; index++) {
-    const body = data[names[index]];
-    if (!body || body.type !== "solar" || !body.samples) continue;
-    return {
-      voltage: inWindow(body.samples.voltage, start, end),
-      watts: inWindow(body.samples.power, start, end),
-      updated: body.updated,
-      wattPeak: seriesMax(body.samples.power),
-    };
-  }
-  return {voltage: [], watts: [], updated: "", wattPeak: 0};
+function collectKept(voltage, power, start, end, updated, includeEnd) {
+  return {
+    voltage: inWindow(voltage, start, end, includeEnd),
+    watts: inWindow(power, start, end, includeEnd),
+    updated: updated || "",
+    wattPeak: seriesMax(power),
+  };
 }
 
 function formatWatts(value) {
@@ -304,6 +354,52 @@ function drawDots(canvas, points, color, plot, start, end, scale) {
     const clamped = Math.max(scale.low, Math.min(scale.high, row[1]));
     const y = plot.y + plot.height - ((clamped - scale.low) / valueSpan) * plot.height;
     canvas.fillEllipse(new Rect(x - 1.5, y - 1.5, 3, 3));
+  }
+}
+
+function hourLabel(date) {
+  let hour = date.getHours();
+  const suffix = hour < 12 ? "a" : "p";
+  hour = hour % 12;
+  if (hour === 0) hour = 12;
+  return String(hour) + suffix;
+}
+
+function gridMarks(start, end) {
+  const marks = [];
+  const mark = new Date(start * 1000);
+  mark.setMinutes(0, 0, 0);
+  const hour = mark.getHours();
+  mark.setHours(hour + (3 - (hour % 3)) % 3);
+  if (mark.getTime() / 1000 < start) mark.setHours(mark.getHours() + 3);
+  while (mark.getTime() / 1000 <= end) {
+    marks.push(new Date(mark.getTime()));
+    mark.setHours(mark.getHours() + 3);
+  }
+  return marks;
+}
+
+function drawRollingAxis(canvas, plot, start, end) {
+  const marks = gridMarks(start, end);
+  const span = end - start || 1;
+  for (let index = 0; index < marks.length; index++) {
+    const stamp = marks[index].getTime() / 1000;
+    const x = plot.x + ((stamp - start) / span) * plot.width;
+    drawVertical(canvas, x, plot.y, plot.y + plot.height, GRID_COLOR, 1);
+    if (marks[index].getHours() % 6 !== 0) continue;
+    const labelW = 28;
+    let labelX = x - labelW / 2;
+    canvas.setTextAlignedCenter();
+    if (labelX < plot.x) {
+      labelX = plot.x;
+      canvas.setTextAlignedLeft();
+    } else if (labelX + labelW > plot.x + plot.width) {
+      labelX = plot.x + plot.width - labelW;
+      canvas.setTextAlignedRight();
+    }
+    canvas.setFont(Font.systemFont(9));
+    canvas.setTextColor(LABEL_COLOR);
+    canvas.drawTextInRect(hourLabel(marks[index]), new Rect(labelX, plot.y + plot.height + 2, labelW, 12));
   }
 }
 
@@ -375,7 +471,8 @@ function drawTrend(lines, day, now, style) {
   const wattHigh = Math.max(lines.wattPeak || 0, WATT_FLOOR);
   const wattScale = {low: 0, high: wattHigh};
 
-  drawHourAxis(canvas, plot);
+  if (day.rolling) drawRollingAxis(canvas, plot, day.start, day.end);
+  else drawHourAxis(canvas, plot);
   drawDots(canvas, lines.voltage, VOLTAGE_COLOR, plot, day.start, day.end, voltageScale);
   drawDots(canvas, lines.watts, WATT_COLOR, plot, day.start, day.end, wattScale);
   drawNow(canvas, plot, day.start, day.end, now);
@@ -519,13 +616,22 @@ try {
     const now = Date.now() / 1000;
     const solar = solarDevice(data);
     let yieldLog = {days: {}};
-    if (solar) yieldLog = await rememberYield(now, solar.yield_today, solar.power);
+    let sampleLog = {voltage: [], power: []};
+    if (solar) {
+      yieldLog = await rememberYield(now, solar.yield_today, solar.power);
+      const samples = solar.samples || {};
+      sampleLog = await rememberSamples(now, samples.voltage, samples.power);
+    }
+    const updated = solar && solar.updated ? solar.updated : "";
     if (view === "week") {
-      const updated = solar && solar.updated ? solar.updated : "";
       widget.backgroundImage = drawWeek(weekSlots(now, yieldLog.days || {}), updated, canvasSize(family));
+    } else if (view === "yesterday") {
+      const day = previousSolarDay(now);
+      const lines = collectKept(sampleLog.voltage, sampleLog.power, day.start, day.end, updated, false);
+      widget.backgroundImage = drawTrend(lines, day, now, canvasSize(family));
     } else {
-      const day = solarDay(now, view);
-      const lines = collect(data, day.start, day.end);
+      const day = rollingWindow(now);
+      const lines = collectKept(sampleLog.voltage, sampleLog.power, day.start, day.end, updated, true);
       widget.backgroundImage = drawTrend(lines, day, now, canvasSize(family));
     }
   }

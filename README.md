@@ -258,11 +258,11 @@ A tap on the widget opens that URL. If the widget says it has no readings, turn 
 
 Neither script contains the Pi's address. Setup does not write it into the repo. Both scripts read the same saved host. To change it, delete the `victron-status-host` file in Scriptable's iCloud folder and run either script in the app again. A widget that has no saved host shows a note to open the script. The widget itself cannot show the prompt.
 
-## 24-hour trend widget
+## Trend widget
 
 The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronTrend.js). It is not a mode of the 2×2 widget. iOS home-screen widgets cannot swipe between views, so add a second Scriptable widget and choose this script. Use the medium or large size. The small square stays `VictronStatus.js`.
 
-Paste the script. It uses the same saved host as the status widget. Run it once in the Scriptable app if that host is not saved yet. Do not put the address in the script. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the last 24 hours, or 10 W when the day is flatter than that. The horizontal axis is one solar day, 6:00 on the left through 6:00 the next day on the right, labeled every 3 hours. The day rolls at 6:00. Run the script in Scriptable to choose Today, Yesterday, or Week. Week bars are daily yield this phone has already fetched. A vertical mark shows the current time when it falls inside that day. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
+Paste the script. It uses the same saved host as the status widget. Run it once in the Scriptable app if that host is not saved yet. Do not put the address in the script. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the samples this phone has kept, or 10 W when that span is flatter than that. Today, the default, is the last 48 hours with the newest sample at the right. It does not clear at 6:00. Grid lines are every 3 hours. Yesterday is the previous solar day, 6:00 to the next 6:00. Week bars are daily yield this phone has already fetched. The Pi still sends about 24 hours at a time; the script keeps samples it has already fetched so the 48-hour chart can fill in. A vertical mark shows the current time. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
 
@@ -288,7 +288,7 @@ A person, or a coding agent pointed at this repository, can run `setup.sh` on a 
 | `systemd/` | User service units. Setup rewrites the `/home/jh` paths when it installs them |
 | `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each, then the array wattage once |
 | `scriptable/VictronStatus.js` | Small 2×2 Scriptable widget. Bars, Vmin/Vmax, Pmax, yield hold, and a saved Tailscale host |
-| `scriptable/VictronTrend.js` | Medium or large solar-day chart from `samples`. Same saved host. Not a swipe of the 2×2 |
+| `scriptable/VictronTrend.js` | Medium or large chart from `samples`. Default is the last 48 hours. Same saved host. Not a swipe of the 2×2 |
 | `docs/` | The phone screenshot of both widgets, the data-path diagram, and the Apple Home tiles |
 
 This is not a Victron product. Instant Readout is Victron's broadcast for other readers. The advertisement key decrypts that device's broadcasts. It does not let you change settings.
