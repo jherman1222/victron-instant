@@ -16,9 +16,11 @@ STATUS_PATH = Path("/home/jh/.local/share/victron-instant/status.json")
 HISTORY_PATH = Path("/home/jh/.local/share/victron-instant/history.json")
 FIFO_PATH = Path("/home/jh/.local/share/victron-instant/live.fifo")
 WINDOW_SECONDS = 24 * 60 * 60
+STARTER_WINDOW_SECONDS = 7 * 24 * 60 * 60
 SAMPLE_SECONDS = 5 * 60
 YIELD_RELEASE_WATTS = 10
 MAX_SAMPLES = WINDOW_SECONDS // SAMPLE_SECONDS + 1
+STARTER_MAX_SAMPLES = STARTER_WINDOW_SECONDS // SAMPLE_SECONDS + 1
 COMPANY = 0x02E1
 # Each product type has its own Instant Readout layout. These are the only
 # layouts this file decodes:
@@ -379,6 +381,7 @@ def empty_device(kind):
         return {
             "type": "dc-dc",
             "voltage": None,
+            "samples": {"voltage": []},
             "updated": None,
         }
     if kind == "battery-monitor":
@@ -397,13 +400,23 @@ def empty_device(kind):
 
 
 class RollingHistory:
-    """About one sample every five minutes, kept for a rolling 24 hours."""
+    """About one sample every five minutes.
+
+    Solar and battery-monitor samples stay for a rolling 24 hours.
+    DC-DC starter voltage stays for a rolling 7 days.
+    """
 
     def __init__(self, path):
         self.path = Path(path)
         self.devices = {}
+        self.kinds = {}
         self.dirty = False
         self.last_save = 0.0
+
+    def limits(self, name):
+        if self.kinds.get(name) == "dc-dc":
+            return STARTER_WINDOW_SECONDS, STARTER_MAX_SAMPLES
+        return WINDOW_SECONDS, MAX_SAMPLES
 
     def load(self):
         try:
@@ -430,7 +443,7 @@ class RollingHistory:
                         ):
                             clean.append([row[0], row[1]])
                     if clean:
-                        series[key] = self._thin(clean)
+                        series[key] = self._thin(clean, STARTER_MAX_SAMPLES)
                 hold = body.get("yield_hold")
                 seen = body.get("yield_seen")
                 if is_number(hold):
@@ -441,37 +454,39 @@ class RollingHistory:
                     devices[name] = series
         self.devices = devices
 
-    def _thin(self, rows):
+    def _thin(self, rows, cap):
         kept = []
         for row in rows:
             if kept and row[0] - kept[-1][0] < SAMPLE_SECONDS:
                 continue
             kept.append(row)
-        if len(kept) > MAX_SAMPLES:
-            kept = kept[-MAX_SAMPLES:]
+        if len(kept) > cap:
+            kept = kept[-cap:]
         return kept
 
-    def _drop_old(self, rows, now):
-        cutoff = now - WINDOW_SECONDS
+    def _drop_old(self, name, rows, now):
+        window, cap = self.limits(name)
+        cutoff = now - window
         index = 0
         while index < len(rows) and rows[index][0] < cutoff:
             index += 1
         if index:
             del rows[:index]
             self.dirty = True
-        if len(rows) > MAX_SAMPLES:
-            del rows[:len(rows) - MAX_SAMPLES]
+        if len(rows) > cap:
+            del rows[:len(rows) - cap]
             self.dirty = True
 
     def note(self, name, series, value, now):
         bucket = self.devices.setdefault(name, {})
         rows = bucket.setdefault(series, [])
-        self._drop_old(rows, now)
+        self._drop_old(name, rows, now)
         if rows and now - rows[-1][0] < SAMPLE_SECONDS:
             return False
         rows.append([int(now), value])
-        if len(rows) > MAX_SAMPLES:
-            del rows[:len(rows) - MAX_SAMPLES]
+        _window, cap = self.limits(name)
+        if len(rows) > cap:
+            del rows[:len(rows) - cap]
         self.dirty = True
         return True
 
@@ -479,15 +494,15 @@ class RollingHistory:
         rows = self.devices.get(name, {}).get(series)
         if not rows:
             return []
-        self._drop_old(rows, now)
+        self._drop_old(name, rows, now)
         return rows
 
     def observe(self, name, kind, fields, now):
+        self.kinds[name] = kind
         grew = False
-        if kind != "dc-dc":
-            voltage = fields.get("voltage")
-            if is_number(voltage):
-                grew = self.note(name, "voltage", voltage, now) or grew
+        voltage = fields.get("voltage")
+        if is_number(voltage):
+            grew = self.note(name, "voltage", voltage, now) or grew
         if kind == "solar":
             power = fields.get("power")
             if is_number(power):
@@ -524,6 +539,7 @@ class RollingHistory:
         return changed
 
     def apply(self, status, name, kind, now):
+        self.kinds[name] = kind
         body = status.get(name)
         if not isinstance(body, dict):
             return False
@@ -548,7 +564,7 @@ class RollingHistory:
                 body["yield_today"] = hold
                 changed = True
         samples = None
-        if kind == "battery-monitor":
+        if kind == "battery-monitor" or kind == "dc-dc":
             samples = {"voltage": [list(row) for row in voltage_rows]}
         elif kind == "solar":
             samples = {
@@ -581,7 +597,7 @@ class RollingHistory:
                     continue
                 if not isinstance(rows, list):
                     continue
-                self._drop_old(rows, now)
+                self._drop_old(name, rows, now)
                 if rows:
                     kept[key] = rows
             if kept:

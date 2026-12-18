@@ -8,7 +8,7 @@ Feature requests are welcome. I would love to make this better with contributors
 
 ## TLDR
 
-This project shows live widgets of Victron data for different Victron product types. A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and two iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. A 0.3 m VE.Direct cable plus a GlobalLink 520, the small remote box instead of a Cerbo GX, is $234.60 on Powerwerx ($17.85 plus $216.75). The project is free, open source, and customizable. The iPhone widgets are features Victron does not offer: Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
+This project shows live widgets of Victron data for different Victron product types. A Raspberry Pi decrypts Victron Instant Readout from Bluetooth and publishes the numbers. Apple Home and three iPhone home-screen widgets show them. This skips Victron's remote path: no VE.Direct cable, no GX or VRM hardware. That hardware is the paid Victron way to get remote data. A 0.3 m VE.Direct cable plus a GlobalLink 520, the small remote box instead of a Cerbo GX, is $234.60 on Powerwerx ($17.85 plus $216.75). The project is free, open source, and customizable. The iPhone widgets are features Victron does not offer: Victron has no live updating iPhone home-screen widget. This project reads the advertisement the gear already broadcasts, and Scriptable draws the widgets.
 
 ![Victron BLE to the Pi, then a split. One branch is optional Apple Home via Homebridge. The other is the HTTP JSON the iPhone widgets read. The widgets do not depend on Home.](docs/data-path.png)
 
@@ -16,7 +16,7 @@ The readings are live, but not a fast refresh. The Pi only listens to advertisem
 
 Away from the van, the Pi needs internet and the phone needs a path to the Pi. Starlink is one way to get that internet, not a requirement. Tailscale is what this project uses. Another VPN, or a reachable address, can work. It cannot be viewed remotely with no path to the Pi. On the van LAN, the phone can open the Pi directly.
 
-The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw.
+The DC-DC readout is for watching a starter battery through long periods of not starting, or an unexpected draw. The reader samples that starter voltage about every 5 minutes and keeps 7 days, so a parked decline can be charted. Voltage alone cannot prove a load is on, because the DC-DC record has no current.
 
 Apple Home shows these values as lux sensors because that is how the numbers are carried. The tile says lux. The number is volts, watts, kilowatt-hours, or percent. The Scriptable widgets do not need an Apple Home hub, because they read the Pi directly. Apple Home away from the LAN needs a Home hub, a HomePod or Apple TV. Google Home is not included.
 
@@ -26,7 +26,7 @@ A Raspberry Pi in a van, RV, or solar site listens for Victron Instant Readout o
 
 Apple Home gets the numbers from a small Homebridge plugin on the Pi. Each value a device type publishes becomes a lux sensor, a light-level tile, because that is how the numbers are carried. A lux tile stays out of Climate. Climate stays the HomePod. The number on the tile is volts, watts, kilowatt-hours, or percent, depending on the field.
 
-Two Scriptable scripts draw the iPhone widgets. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js` and `scriptable/VictronTrend.js` into Scriptable yourself. The first time you run either script in the Scriptable app, it asks for the Pi's address and saves that host on the phone. Later runs use the saved host, and replacing the script does not clear it. This project uses a Tailscale name or address. Another VPN, or any host the phone can reach, works the same way.
+Two Scriptable scripts draw the iPhone widgets. The Pi setup script cannot install Scriptable. You paste `scriptable/VictronStatus.js`, `scriptable/VictronTrend.js`, and `scriptable/VictronStarter.js` into Scriptable yourself. The first time you run either script in the Scriptable app, it asks for the Pi's address and saves that host on the phone. Later runs use the saved host, and replacing the script does not clear it. This project uses a Tailscale name or address. Another VPN, or any host the phone can reach, works the same way.
 
 `setup.sh` asks how many devices to add, then for each one asks for a name you choose, the Bluetooth address, the encryption key, and a device type from the list below. It stores them in your home directory on the Pi. This repository does not contain real IP addresses, Bluetooth addresses, encryption keys, or passwords.
 
@@ -179,9 +179,12 @@ Until the first good advertisement, the values are `null`. The object names are 
     },
     "updated": null
   },
-  "<your other label>": {
+    "<your other label>": {
     "type": "dc-dc",
     "voltage": null,
+    "samples": {
+      "voltage": []
+    },
     "updated": null
   },
   "<your battery label>": {
@@ -202,13 +205,13 @@ Until the first good advertisement, the values are `null`. The object names are 
 
 `voltage` is volts. `current` is amps, and it is present for a battery monitor. `power` is watts. On a solar charger that watts value is the field from the solar record. On a battery monitor it is voltage times current. `yield_today` is kilowatt-hours today. `state_of_charge` is percent. `updated` is the Pi's local time when that device's values last changed. `type` is the layout that was used, not the label.
 
-`Vmax` and `Vmin` are the highest and lowest voltage in that device's samples from the past 24 hours. A dc-dc device does not publish them. `Pmax` is only on a solar device. It is the highest solar watts in those samples. A solar device also has `array_watts` when setup stored an array wattage. After Victron resets `yield_today` overnight, the reader keeps showing the previous day's final yield until that solar device's power goes above 10 W, then it shows the live yield. The held yield is stored in the history file.
+`Vmax` and `Vmin` are the highest and lowest voltage in that device's samples from the past 24 hours. A dc-dc device does not publish them. Its samples are kept for 7 days and are not used for those two highs and lows. `Pmax` is only on a solar device. It is the highest solar watts in those samples. A solar device also has `array_watts` when setup stored an array wattage. After Victron resets `yield_today` overnight, the reader keeps showing the previous day's final yield until that solar device's power goes above 10 W, then it shows the live yield. The held yield is stored in the history file.
 
-`samples` is the low-resolution series for the trend widget. On a battery monitor, `samples.voltage` is `[[unix time, volts], ...]`. On a solar device, `samples.voltage` is that charger's battery voltage and `samples.power` is `[[unix time, watts], ...]`. A DC-DC device has no `samples` field. Until the first sample, the arrays are empty.
+`samples` is the low-resolution series for the trend widget. On a battery monitor, `samples.voltage` is `[[unix time, volts], ...]`. On a solar device, `samples.voltage` is that charger's battery voltage and `samples.power` is `[[unix time, watts], ...]`. On a DC-DC device, `samples.voltage` is the starter voltage, kept for 7 days. Until the first sample, the arrays are empty. Voltage from before this sampling started is not filled in.
 
 ## Rolling 24 hours
 
-The reader stores a sample about every 5 minutes. It samples each device's voltage, and it samples solar watts. The window is the past 24 hours of clock time. It does not reset at midnight. Samples older than 24 hours are dropped, and the file keeps at most one sample per 5 minutes, so it stays bounded. When the oldest sample falls out of the window, the high and low are calculated again from the samples that are left.
+The reader stores a sample about every 5 minutes. It samples each device's voltage, including the DC-DC starter voltage, and it samples solar watts. Solar and battery-monitor samples stay for the past 24 hours of clock time. Starter samples stay for 7 days. The windows do not reset at midnight. Older samples are dropped, and the file keeps at most one sample per 5 minutes, so it stays bounded. When the oldest solar or battery-monitor sample falls out of the 24-hour window, the high and low are calculated again from the samples that are left.
 
 The samples are stored in `~/.local/share/victron-instant/history.json` and copied into `samples` in the status JSON. A restart reads the history file, so the high, the low, and the trend are still there. The file holds timestamps and numbers, not encryption keys.
 
@@ -256,7 +259,7 @@ The time in the top right is the device `updated` time from the status JSON, sho
 
 A tap on the widget opens that URL. If the widget says it has no readings, turn Tailscale on and check that the URL opens. The script asks iOS to refresh about every ten minutes. iOS decides the real schedule. Running the script inside Scriptable loads the JSON immediately.
 
-Neither script contains the Pi's address. Setup does not write it into the repo. Both scripts read the same saved host. To change it, delete the `victron-status-host` file in Scriptable's iCloud folder and run either script in the app again. A widget that has no saved host shows a note to open the script. The widget itself cannot show the prompt.
+None of the scripts contains the Pi's address. Setup does not write it into the repo. The scripts read the same saved host. To change it, delete the `victron-status-host` file in Scriptable's iCloud folder and run any script in the app again. A widget that has no saved host shows a note to open the script. The widget itself cannot show the prompt.
 
 ## Trend widget
 
@@ -265,6 +268,14 @@ The trend is a second script, [`scriptable/VictronTrend.js`](scriptable/VictronT
 Paste the script. It uses the same saved host as the status widget. Run it once in the Scriptable app if that host is not saved yet. Do not put the address in the script. The chart reads the first solar device's `samples` and draws voltage and watts as dots on one plot. Voltage is blue, fixed from 11 V to 14.4 V. Watts are yellow, from 0 to the highest watts in the samples this phone has kept, or 10 W when that span is flatter than that. Today, the default, is the last 48 hours with the newest sample at the right. It does not clear at 6:00. Grid lines are every 3 hours. Yesterday is the previous solar day, 6:00 to the next 6:00. Week bars are daily yield this phone has already fetched. The Pi still sends about 24 hours at a time; the script keeps samples it has already fetched so the 48-hour chart can fill in. A vertical mark shows the current time. The average of the last few voltage samples is labeled in blue along the bottom, and the watts average is labeled in yellow. The last update time is at the top right, in 12-hour form such as 1:09p. The dots are the samples the reader stores about every 5 minutes.
 
 This widget is the solar charge controller only: battery voltage and solar watts, not a SmartShunt graph.
+
+## Starter widget
+
+The starter curve is a third script, [`scriptable/VictronStarter.js`](scriptable/VictronStarter.js). It is not a mode of the other widgets. Add a medium or large Scriptable widget and choose this script. It uses the same saved host. The Pi reader has to be updated and restarted before any starter samples exist.
+
+The chart plots DC-DC voltage dots. The default is the last 48 hours. Run the script in Scriptable to choose 48 hours, 7 days, Save baseline, or Compare baseline. Save baseline stores the curve now on the phone, so it can be compared after a battery replacement. Compare lines the saved curve and the current curve up by hours from the start of each one. A gap in the samples stays empty.
+
+The widget says Critically low when the latest voltage is below 11.9 V. It says Falling fast when a continuous stretch, with no gap longer than 30 minutes, drops more than 0.15 V in 6 hours from a sample at or below 12.80 V. That is faster than 0.025 V per hour. It says Curve still filling in until that stretch has at least 6 hours and 12 samples. A short gap is not treated as a bad battery. Falling fast is a voltage drop. It does not claim a load was left on.
 
 ## Untested
 
@@ -289,6 +300,7 @@ A person, or a coding agent pointed at this repository, can run `setup.sh` on a 
 | `setup.sh` | Asks how many devices, then a label, Bluetooth address, encryption key, and device type for each, then the array wattage once |
 | `scriptable/VictronStatus.js` | Small 2×2 Scriptable widget. Bars, Vmin/Vmax, Pmax, yield hold, and a saved Tailscale host |
 | `scriptable/VictronTrend.js` | Medium or large chart from `samples`. Default is the last 48 hours. Same saved host. Not a swipe of the 2×2 |
+| `scriptable/VictronStarter.js` | Medium or large starter-voltage curve. Default is the last 48 hours. Same saved host |
 | `docs/` | The phone screenshot of both widgets, the data-path diagram, and the Apple Home tiles |
 
 This is not a Victron product. Instant Readout is Victron's broadcast for other readers. The advertisement key decrypts that device's broadcasts. It does not let you change settings.

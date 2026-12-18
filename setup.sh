@@ -399,8 +399,9 @@ print_widget_hint() {
   echo
   echo "Widget script: ${ROOT}/scriptable/VictronStatus.js"
   echo "Trend script: ${ROOT}/scriptable/VictronTrend.js"
-  echo "These are two widgets. iOS cannot swipe between them. The trend is medium or large."
-  echo "Run either script once in Scriptable. It asks for the Pi's Tailscale host and saves it. Both scripts read that file. Replacing a script does not clear it."
+  echo "Starter script: ${ROOT}/scriptable/VictronStarter.js"
+  echo "These are three widgets. iOS cannot swipe between them. The trend and the starter curve are medium or large."
+  echo "Run any script once in Scriptable. It asks for the Pi's Tailscale host and saves it. The scripts read that file. Replacing a script does not clear it."
   echo "The phone has to be connected to Tailscale."
   echo "URL shape: http://<tailscale-ip>:8787/status.json"
   if command -v tailscale >/dev/null 2>&1; then
