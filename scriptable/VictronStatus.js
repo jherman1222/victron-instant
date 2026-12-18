@@ -61,6 +61,14 @@ function fmtVolts(value) {
   return value.toFixed(2);
 }
 
+function fmtYield(value) {
+  if (typeof value !== "number" || !isFinite(value)) return "—";
+  const text = String(value);
+  const dot = text.indexOf(".");
+  const places = dot === -1 ? 0 : text.length - dot - 1;
+  return value.toFixed(places + 1);
+}
+
 function fmtSpan(low, high) {
   return fmtVolts(low) + "/" + fmtVolts(high) + " V";
 }
@@ -328,6 +336,10 @@ try {
         }
         if (field === "Vmin" || field === "Vmax") {
           addRow(widget, text[0], fmtVolts(body[field]) + " V");
+          continue;
+        }
+        if (field === "yield_today") {
+          addRow(widget, text[0], fmtYield(body[field]) + text[1]);
           continue;
         }
         addRow(widget, text[0], fmt(body[field], text[1]));
